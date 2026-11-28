@@ -2054,6 +2054,44 @@ test("provider connection recovery requires a successful reading and leaves cont
   }
 });
 
+test("online recovery distinguishes retained provider faults without clearing control safeguards", async () => {
+  for (const [state, age, message] of [
+    [2, 0, "SOLARMAN reports an inverter alarm"],
+    [3, 0, "SOLARMAN reports the inverter offline"],
+    [1, 1200000, "The provider has not supplied fresh device readings"],
+  ]) {
+    const { runtime, calls } = await armedFixture();
+    try {
+      runtime.client.api = async (path) => path === "/account/v1.0/balance"
+        ? { total: 200000 }
+        : providerPayload({ device: runtime.device, state, collectedAt: Date.now() - age });
+      await runtime.evaluate();
+      assert.equal(runtime.status().connectionRecovered, false);
+      assert.equal(runtime.profileError, message);
+      const ticks = calls.filter((call) => call === "tick").length;
+      runtime.client.api = async (path) => path === "/account/v1.0/balance"
+        ? { total: 200000 }
+        : providerPayload({ device: runtime.device });
+      await runtime.evaluate();
+      assert.equal(runtime.status().connectionRecovered, true);
+      assert.equal(runtime.status().error, message);
+      assert.equal(runtime.paused, true);
+      assert.equal(runtime.status().control.canStart, false);
+      assert.equal((await runtime.health.initialize()).control_fault, true);
+      assert.equal(calls.filter((call) => call === "tick").length, ticks);
+      runtime.profileError = "A previous control check failed. Refresh native diagnostics before resuming.";
+      assert.equal(runtime.status().connectionRecovered, true);
+      runtime.telemetry.collectedAt = new Date(Date.now() - 1200000).toISOString();
+      assert.equal(runtime.status().connectionRecovered, false);
+      runtime.telemetry.collectedAt = new Date().toISOString();
+      runtime.profileError = "Unexpected register values";
+      assert.equal(runtime.status().connectionRecovered, false);
+    } finally {
+      await runtime.close();
+    }
+  }
+});
+
 test("a mixed provider timestamp gets one coherent recheck before control continues", async () => {
   const { runtime, calls } = await armedFixture();
   let reads = 0;

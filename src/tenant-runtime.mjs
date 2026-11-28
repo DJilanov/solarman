@@ -464,7 +464,17 @@ export class TenantRuntime {
       telemetry: this.telemetry,
       connectionRecovered: Boolean(
         !this.lastError &&
-        this.profileError === "SOLARMAN HTTP request failed or timed out",
+        [
+          "SOLARMAN HTTP request failed or timed out",
+          "The provider has not supplied fresh device readings",
+          "The inverter is offline or reporting an alarm",
+          "SOLARMAN reports an inverter alarm",
+          "SOLARMAN reports the inverter offline",
+          "A previous control check failed. Refresh native diagnostics before resuming.",
+        ].includes(this.profileError) &&
+        this.telemetry?.deviceState === 1 &&
+        now - Date.parse(this.telemetry.collectedAt) <= TELEMETRY_MAX_AGE_MS &&
+        Date.parse(this.telemetry.collectedAt) <= now + 30_000,
       ),
       error: this.lastError || this.profileError,
       setupError: this.setupError,
@@ -1350,7 +1360,10 @@ export class TenantRuntime {
           this.telemetry?.deviceState !== 2 &&
           (error instanceof SolarmanTransportError ||
             this.lastError === "The provider has not supplied fresh device readings" ||
-            (this.lastError === "The inverter is offline or reporting an alarm" &&
+            ([
+              "The inverter is offline or reporting an alarm",
+              "SOLARMAN reports the inverter offline",
+            ].includes(this.lastError) &&
               this.telemetry?.deviceState === 3));
         await this.health.controlFault(true, communication);
       } catch {

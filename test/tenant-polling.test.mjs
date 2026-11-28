@@ -14,6 +14,8 @@ test("only known communication failures without unresolved cleanup receive the n
     [new Error(stale), 1, false, false, true],
     [new Error(offline), 3, false, false, true],
     [new Error(offline), 2, false, false, false],
+    [new Error("SOLARMAN reports the inverter offline"), 3, false, false, true],
+    [new Error("SOLARMAN reports an inverter alarm"), 2, false, false, false],
     [new Error("Unexpected register values"), 1, false, false, false],
     [new SolarmanTransportError(), 1, true, false, false],
     [new SolarmanTransportError(), 1, false, true, false],

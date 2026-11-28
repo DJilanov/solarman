@@ -9,7 +9,9 @@ import type { Incident, AlertSummary } from "./types";
 export function incidentTitle(item: Incident): string {
   const labels: Record<Incident["kind"], string> = {
     telemetry_stale: "Device readings are overdue",
-    device_offline: "Provider reports the inverter offline or in alarm",
+    device_offline: item.severity === "critical"
+      ? "SOLARMAN reports an inverter alarm"
+      : "SOLARMAN reports the inverter offline",
     request_failures: "Repeated device checks have failed",
     auth_failure: "Provider authentication was rejected",
     control_fault: "A control check needs attention",

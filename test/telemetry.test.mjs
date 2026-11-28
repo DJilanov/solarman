@@ -111,10 +111,13 @@ test("invalid metrics never become zero and export/discharge retain their signs"
 });
 
 test("offline, alarm and stale uploads cannot create fresh normalized samples", () => {
-  for (const state of [2, 3])
+  for (const [state, message] of [
+    [2, "SOLARMAN reports an inverter alarm"],
+    [3, "SOLARMAN reports the inverter offline"],
+  ])
     assert.throws(
       () => normalizeBluesun(reading(payload({ state })), "Europe/Sofia", now),
-      /offline|alarm/,
+      { message },
     );
   assert.throws(
     () => normalizeBluesun(reading(), "Europe/Sofia", collectedAt + 600_001),

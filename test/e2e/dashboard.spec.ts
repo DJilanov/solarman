@@ -147,6 +147,26 @@ test("a recovered provider connection routes paused control to verification inst
     page.getByRole("link", { name: "Check connection", exact: false }),
   ).toHaveCount(0);
   if (!data.controller.telemetry) throw Error("Missing telemetry fixture");
+  for (const error of [
+    "The inverter is offline or reporting an alarm",
+    "SOLARMAN reports an inverter alarm",
+    "SOLARMAN reports the inverter offline",
+    "The provider has not supplied fresh device readings",
+    "A previous control check failed. Refresh native diagnostics before resuming.",
+  ]) {
+    data.controller.error = error;
+    await page.goto("/dashboard");
+    await expect(message).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: error })).toHaveCount(0);
+  }
+  data.controller.error = "SOLARMAN reports an inverter alarm";
+  data.controller.connectionRecovered = false;
+  data.controller.telemetry.deviceState = 2;
+  await page.goto("/dashboard");
+  await expect(message).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: data.controller.error })).toBeVisible();
+  data.controller.connectionRecovered = true;
+  data.controller.telemetry.deviceState = 1;
   data.controller.telemetry.collectedAt = new Date(
     Date.now() - 86400000,
   ).toISOString();

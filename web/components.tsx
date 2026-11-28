@@ -171,7 +171,6 @@ export function ControllerErrorNotice({
   const now = Date.now(),
     uploadedAt = Date.parse(controller.telemetry?.collectedAt ?? ""),
     restored =
-      controller.error === "SOLARMAN HTTP request failed or timed out" &&
       controller.connectionRecovered === true &&
       controller.paused &&
       controller.control.workspaceEnabled &&
@@ -183,7 +182,7 @@ export function ControllerErrorNotice({
     <Notice tone="danger">
       {restored
         ? tr(
-            "Readings are arriving again. App control remains paused after an earlier request failure. Verify device settings before resuming.",
+            "Readings are arriving again. An earlier control check still needs review. Open app controls for details.",
           )
         : controller.error}{" "}
       {(!restored || pathname !== "/controls/setup") && (

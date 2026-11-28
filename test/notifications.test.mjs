@@ -273,6 +273,21 @@ test("notification text uses fixed incident messages and never renders provider 
   );
 });
 
+test("provider alarms and offline reports have distinct notification titles in both languages", () => {
+  for (const language of ["en", "bg"]) {
+    const incident = { id: randomUUID(), kind: "device_offline", severity: "critical", device: "Fixture inverter", last_seen_at: new Date(), resolved_at: null };
+    const options = { language, origin: "https://solarman.example.test", name: "Home", reference: randomUUID() };
+    const alarm = incidentNotification(incident, "opened", options);
+    const offline = incidentNotification({ ...incident, severity: "warning" }, "opened", options);
+    assert.match(alarm.title, language === "bg" ? /аларма/ : /alarm/);
+    assert.doesNotMatch(alarm.title, /offline|офлайн/);
+    assert.match(offline.title, language === "bg" ? /офлайн/ : /offline/);
+    assert.notEqual(alarm.title, offline.title);
+    assert.equal(incidentNotification(incident, "resolved", options).title,
+      incidentNotification({ ...incident, severity: "warning" }, "resolved", options).title);
+  }
+});
+
 test("every incident recovery has a distinct translated title and no continuing-failure instructions", () => {
   for (const kind of ["telemetry_stale", "device_offline", "request_failures", "auth_failure", "control_fault", "cleanup_pending", "api_quota", "api_capacity"])
     for (const language of ["en", "bg"]) {

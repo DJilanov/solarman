@@ -4,8 +4,8 @@ const titles = {
     "Отчетите от устройството закъсняват",
   ],
   device_offline: [
-    "Inverter is offline or in alarm",
-    "Инверторът е офлайн или подава аларма",
+    "SOLARMAN reports the inverter offline",
+    "SOLARMAN съобщава, че инверторът е офлайн",
   ],
   request_failures: [
     "Repeated device checks failed",
@@ -54,7 +54,10 @@ function plain(value, maximum) {
 /** @param {{id:string,kind:string,severity:string,device:string,detail_code?:string|null,resolution_reason?:string|null,last_seen_at:Date|string,resolved_at:Date|string|null}} incident @param {'opened'|'escalated'|'resolved'} event @param {{name:string,language:'en'|'bg',origin:string,reference:string}} options @returns {{text:string,title:string,communicationReference?:string,communicationClosed?:boolean}} */
 export function incidentNotification(incident, event, options) {
   const bg = options.language === "bg";
-  const originalTitle = titles[incident.kind]?.[bg ? 1 : 0];
+  // Provider alarm state 2 is critical; offline state 3 is a warning.
+  const originalTitle = incident.kind === "device_offline" && incident.severity === "critical"
+    ? bg ? "SOLARMAN съобщава за аларма на инвертора" : "SOLARMAN reports an inverter alarm"
+    : titles[incident.kind]?.[bg ? 1 : 0];
   if (!originalTitle) throw new Error("Unknown notification incident");
   const changed = event === "resolved" && incident.resolution_reason === "binding_changed";
   const title = changed

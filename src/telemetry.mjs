@@ -141,7 +141,11 @@ export function normalizeBluesun(reading, timezone, now = Date.now()) {
       "The telemetry mapping requires Bluesun BSE20KH3 protocol 2.02",
     );
   if (reading.deviceState !== 1)
-    throw new Error("The inverter is offline or reporting an alarm");
+    throw new Error(
+      reading.deviceState === 2
+        ? "SOLARMAN reports an inverter alarm"
+        : "SOLARMAN reports the inverter offline",
+    );
   if (now - reading.collectedAt.getTime() > TELEMETRY_MAX_AGE_MS)
     throw new Error("The provider has not supplied fresh device readings");
   /** @param {string} key @param {string[]} units @param {number} minimum @param {number} maximum @returns {number} */
