@@ -109,13 +109,13 @@ export class EnergyUtilityPreparation {
 
   /** @param {object} delivery @returns {Promise<boolean>} */
   async currentNotification(delivery) {
-    const row = (await this.pool.query("SELECT j.state FROM energy_utility_jobs j JOIN solarman_accounts a ON a.tenant_id=j.tenant_id AND a.id=j.account_id AND a.device_sn=j.device JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND j.id=$2 AND t.lifecycle='active' AND EXISTS(SELECT 1 FROM control_commissioning c WHERE c.tenant_id=j.tenant_id AND c.binding=j.binding AND c.state='approved')", [delivery.tenant_id, delivery.payload.utilityJobId])).rows[0];
+    const row = (await this.pool.query("SELECT j.state,j.code FROM energy_utility_jobs j JOIN solarman_accounts a ON a.tenant_id=j.tenant_id AND a.id=j.account_id AND a.device_sn=j.device JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND j.id=$2 AND t.lifecycle='active' AND EXISTS(SELECT 1 FROM control_commissioning c WHERE c.tenant_id=j.tenant_id AND c.binding=j.binding AND c.state='approved')", [delivery.tenant_id, delivery.payload.utilityJobId])).rows[0];
     if (!row || row.state === "quarantined") return false;
     const event = delivery.payload.utilityEvent;
     if (event === "holding") return row.state === "holding";
     if (event === "completed") return row.state === "completed";
     if (event === "cancelled") return row.state === "cancelled";
-    return !["completed", "cancelled"].includes(row.state);
+    return row.code === event && !["completed", "cancelled"].includes(row.state);
   }
 
   /** @param {object} runtime @returns {Promise<void>} */
@@ -124,6 +124,7 @@ export class EnergyUtilityPreparation {
     if (!watch?.automatic || !watch.enabled || watch.quarantined || watch.last_code !== "ready" || !fresh(watch.checked_at)) return;
     const context = await this.experience.context(runtime);
     if (missingEnergyInputs(context.profile).length || String(context.settings.revision) !== String(watch.energy_revision) || energyProfileHash(context.profile) !== watch.profile_hash) {
+      await this.pool.query("UPDATE energy_utility_jobs SET state='blocked',code='permission-changed',updated_at=clock_timestamp() WHERE tenant_id=$1 AND watch_revision=$2 AND state='planned'", [runtime.tenantId, watch.revision]);
       await this.pool.query("UPDATE energy_outage_watches SET policy_code='settings-changed' WHERE tenant_id=$1", [runtime.tenantId]); return;
     }
     const notices = (await this.pool.query("SELECT * FROM energy_outage_notices WHERE tenant_id=$1 AND watch_id=$2 AND withdrawn_at IS NULL AND ends_at>clock_timestamp() ORDER BY starts_at,id", [runtime.tenantId, watch.id])).rows;

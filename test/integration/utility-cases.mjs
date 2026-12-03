@@ -93,6 +93,9 @@ export function registerUtilityIntegration({ fixture, fetchApi, password, getBet
     const f = await configured();
     try {
       const normal = new Map(f.device.holding);
+      const staleDelivery = { tenant_id: f.target.tenant, payload: { utilityJobId: f.job.id, utilityEvent: "waiting-controls" } };
+      await f.pool.query("UPDATE energy_utility_jobs SET code='waiting-controls' WHERE id=$1", [f.job.id]);
+      assert.equal(await f.utility.currentNotification(staleDelivery), true);
       await f.utility.begin(f.runtime, await f.due());
       await f.runtime.work.idle(); await f.runtime.outage.load();
       assert.equal(f.runtime.outage.row.state, "active");
@@ -105,6 +108,7 @@ export function registerUtilityIntegration({ fixture, fetchApi, password, getBet
       await f.utility.tick(f.runtime);
       let job = (await f.pool.query("SELECT * FROM energy_utility_jobs WHERE id=$1", [f.job.id])).rows[0];
       assert.equal(job.state, "holding");
+      assert.equal(await f.utility.currentNotification(staleDelivery), false);
       const holdingWrites = f.device.writes.length;
       await f.pool.query("UPDATE energy_outage_watches SET last_code='utility-unavailable' WHERE tenant_id=$1", [f.target.tenant]);
       await f.utility.supervise(f.runtime, job);
@@ -228,6 +232,20 @@ export function registerUtilityIntegration({ fixture, fetchApi, password, getBet
       assert.equal(watch.automatic, false);
       for (const key of ["approved_by", "approval_binding", "profile_hash"]) assert.equal(watch[key], null);
       assert.equal((await f.pool.query("SELECT state FROM energy_utility_jobs WHERE id=$1", [f.job.id])).rows[0].state, "quarantined");
+      assert.equal(f.device.writes.length, writes);
+    } finally { await f.dispose(); }
+  });
+
+  test("changed energy settings invalidate pending utility plans without blocking the new night policy", async () => {
+    const f = await configured();
+    try {
+      const writes = f.device.writes.length;
+      assert.equal(await f.utility.blocksNight(f.target.tenant, f.job.charge_at, f.job.ends_at), true);
+      await f.pool.query("UPDATE energy_settings SET revision=revision+1 WHERE tenant_id=$1", [f.target.tenant]);
+      await f.utility.reconcile(f.runtime);
+      assert.equal(await f.utility.blocksNight(f.target.tenant, f.job.charge_at, f.job.ends_at), false);
+      assert.equal((await f.pool.query("SELECT state FROM energy_utility_jobs WHERE id=$1", [f.job.id])).rows[0].state, "blocked");
+      assert.equal((await f.pool.query("SELECT policy_code FROM energy_outage_watches WHERE tenant_id=$1", [f.target.tenant])).rows[0].policy_code, "settings-changed");
       assert.equal(f.device.writes.length, writes);
     } finally { await f.dispose(); }
   });
