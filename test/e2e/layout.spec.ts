@@ -8,6 +8,44 @@ import type { EnergyToolsData } from "../../web/energy-tools-types";
 const screenshots =
   process.env.LAYOUT_SCREENSHOT_DIR ?? "test-results/layout-review";
 
+test("login card keeps comfortable inner spacing in both languages across phone and desktop widths", async ({ page }) => {
+  await page.route("**/api/auth/session", route => route.fulfill({ status: 401, json: { error: "Not signed in" } }));
+  await page.route("**/api/auth/login", route => route.fulfill({ status: 401, json: { error: "Unable to sign in" } }));
+  for (const language of ["en", "bg"]) {
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/login");
+      await page.locator(".language-switch select").selectOption(language);
+      const card = page.locator(".auth-form-side > .auth-card");
+      await expect(card).toBeVisible();
+      await expect(card.locator("input")).toHaveCount(2);
+      const spacing = await card.evaluate(element => {
+        const outer = element.getBoundingClientRect();
+        return [...element.querySelectorAll("h2, label, input, button, .auth-help, .auth-recovery-link")].map(child => {
+          const inner = child.getBoundingClientRect();
+          return { left: inner.left - outer.left, right: outer.right - inner.right, top: inner.top - outer.top, bottom: outer.bottom - inner.bottom };
+        });
+      });
+      for (const inset of spacing) {
+        for (const value of Object.values(inset)) expect(value).toBeGreaterThanOrEqual(20);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.getByLabel(language === "bg" ? "Имейл адрес" : "Email address", { exact: true }).fill("layout@example.test");
+      await card.locator('input[type="password"]').fill("layout-fixture-password");
+      await card.getByRole("button", { name: language === "bg" ? "Вход" : "Sign in", exact: true }).click();
+      await expect(card.locator(".notice.danger")).toBeVisible();
+      const notice = await card.locator(".notice.danger").boundingBox();
+      const bounds = await card.boundingBox();
+      expect(notice && bounds && notice.x - bounds.x).toBeGreaterThanOrEqual(20);
+      expect(notice && bounds && bounds.x + bounds.width - notice.x - notice.width).toBeGreaterThanOrEqual(20);
+      if (language === "bg" && width === 390 || language === "en" && width === 1440) {
+        await mkdir(screenshots, { recursive: true });
+        await page.screenshot({ path: join(screenshots, `login-${language}-${width}.png`), fullPage: true });
+      }
+    }
+  }
+});
+
 async function prepareLayout(page: Page): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Email address").fill(process.env.E2E_EMAIL!);

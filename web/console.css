@@ -1115,11 +1115,22 @@ html[lang="bg"] .nav-item span {
 }
 .auth-card {
   border-radius: 22px;
-  border-color: #6a897b66;
+  border: 1px solid #6a897b66;
   background: #1b2c2bd9;
   box-shadow:
     inset 0 1px #e6fff312,
     0 20px 50px #0002;
+}
+.auth-form-side > .auth-card {
+  max-width: 440px;
+  padding: clamp(24px, 3vw, 36px);
+}
+.auth-form-side > .auth-card > p,
+.auth-form-side > .auth-card label {
+  font-size: 14px;
+}
+.auth-form-side > .auth-card input {
+  font-size: 16px;
 }
 .auth-message h1 {
   font-weight: 500;
@@ -1218,6 +1229,9 @@ html[lang="bg"] .nav-item span {
   }
 }
 @media (max-width: 760px) {
+  .auth-form-side {
+    padding: 32px 16px 76px;
+  }
   body {
     background-attachment: scroll;
   }
