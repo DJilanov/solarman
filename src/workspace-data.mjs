@@ -5,7 +5,8 @@ import { historyEvidence } from "./command-history.mjs";
 const EXPORT_SECTIONS = {
   awayPeriods: "SELECT id,account_id,device,starts_at,returns_at,baseline_w,normal_model,state,cancelled_at,created_at,updated_at FROM energy_away_periods WHERE tenant_id=$1 ORDER BY starts_at,id",
   energyInsights: "SELECT id,account_id,device,kind,evidence,first_seen_at,last_seen_at,resolved_at,resolution_reason,seen_at,snoozed_until,notified_at FROM energy_insights WHERE tenant_id=$1 ORDER BY first_seen_at,id",
-  outageWatches: "SELECT id,account_id,device,provider,reference_kind,reference_hint,enabled,quarantined,revision::text,checked_at,attempted_at,last_code,created_at,updated_at FROM energy_outage_watches WHERE tenant_id=$1",
+  outageWatches: "SELECT id,account_id,device,provider,reference_kind,reference_hint,enabled,quarantined,revision::text,checked_at,attempted_at,last_code,automatic,property_confirmed,target_mode,approved_by,approval_binding,energy_revision::text,profile_hash,approved_at,policy_code,created_at,updated_at FROM energy_outage_watches WHERE tenant_id=$1",
+  utilityPreparations: "SELECT id,watch_id,notice_id,watch_revision::text,account_id,device,state,target_soc,charge_at,starts_at,ends_at,restore_after,prediction,preparation_id,attempts,next_attempt_at,code,grid_first_at,grid_last_at,created_at,updated_at FROM energy_utility_jobs WHERE tenant_id=$1 ORDER BY created_at,id",
   outageNotices: "SELECT id,watch_id,source_key,starts_at,ends_at,detail,scope,source_url,fetched_at,withdrawn_at,seen_at,notified_at FROM energy_outage_notices WHERE tenant_id=$1 ORDER BY starts_at,id",
   energyExperience: "SELECT revision::text,briefings_enabled,morning_minute,evening_minute,insights_enabled,auto_replan,load_revision::text,away_revision::text,last_replan_at,replan_code,replan_forecast_at,insights_checked_at,insights_assessment,updated_at FROM energy_experience_settings WHERE tenant_id=$1",
   energyLoadTasks: "SELECT id,account_id,device,revision::text,name,power_kw,duration_minutes,earliest_at,deadline_at,suggested_at,recommendation,schedule_code,reminder_enabled,reminded_at,state,created_at,updated_at FROM energy_load_tasks WHERE tenant_id=$1 ORDER BY created_at,id",
@@ -21,7 +22,7 @@ const EXPORT_SECTIONS = {
   energyEvents:
     "SELECT id,user_id,action,created_at FROM energy_events WHERE tenant_id=$1 ORDER BY created_at,id",
   outagePreparations:
-    "SELECT id,account_id,device,binding,mapping,target_soc,state,revision::text,test,attended_until,baseline,proof,approved_at,command_id,command_epoch::text,last_verified_at,last_error,purpose,ends_at,planned_windows,energy_plan_id,created_at,updated_at,ended_at FROM outage_preparations WHERE tenant_id=$1 ORDER BY created_at,id",
+    "SELECT id,account_id,device,binding,mapping,target_soc,state,revision::text,test,attended_until,baseline,proof,approved_at,command_id,command_epoch::text,last_verified_at,last_error,purpose,ends_at,planned_windows,energy_plan_id,utility_job_id,created_at,updated_at,ended_at FROM outage_preparations WHERE tenant_id=$1 ORDER BY created_at,id",
   outageWrites:
     "SELECT id,preparation_id,execution_id,revision::text,phase,address,register_values,status,created_at,acknowledged_at,verified_at,reconciled_at FROM outage_write_intents WHERE tenant_id=$1 ORDER BY created_at,id",
   workspace:

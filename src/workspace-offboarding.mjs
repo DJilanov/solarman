@@ -14,10 +14,12 @@ import { randomUUID } from "node:crypto";
 import { unsigned32 } from "./modbus.mjs";
 import { quarantineNotifications } from "./notification-lifecycle.mjs";
 import { hasOutageStorage, outageCleanupPending } from "./outage-lifecycle.mjs";
+import { hasUtilityPreparation, revokeUtilityPreparation } from "./energy-utility-lifecycle.mjs";
 
 const LIMIT = 500;
 const ERASE = {
-  assistantNotices: `DELETE FROM energy_outage_notices WHERE id IN(SELECT id FROM energy_outage_notices WHERE tenant_id=$1 LIMIT ${LIMIT})`,
+  utilityPreparations: `DELETE FROM energy_utility_jobs WHERE id IN(SELECT j.id FROM energy_utility_jobs j WHERE j.tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM outage_preparations p WHERE p.tenant_id=j.tenant_id AND p.utility_job_id=j.id) LIMIT ${LIMIT})`,
+  assistantNotices: `DELETE FROM energy_outage_notices WHERE id IN(SELECT n.id FROM energy_outage_notices n WHERE n.tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM energy_utility_jobs j WHERE j.tenant_id=n.tenant_id AND j.notice_id=n.id) LIMIT ${LIMIT})`,
   assistantWatches: "DELETE FROM energy_outage_watches WHERE tenant_id=$1 AND NOT EXISTS(SELECT 1 FROM energy_outage_notices WHERE tenant_id=$1)",
   assistantInsights: `DELETE FROM energy_insights WHERE id IN(SELECT id FROM energy_insights WHERE tenant_id=$1 LIMIT ${LIMIT})`,
   assistantAway: `DELETE FROM energy_away_periods WHERE id IN(SELECT id FROM energy_away_periods WHERE tenant_id=$1 LIMIT ${LIMIT})`,
@@ -741,6 +743,7 @@ export class WorkspaceOffboarding {
         "UPDATE notification_channels SET secret=null WHERE tenant_id=$1",
         [tenantId],
       );
+      await revokeUtilityPreparation(client, tenantId, "offboarding");
       if (await hasEnergyAssistantExpansion(client))
         await client.query("UPDATE energy_outage_watches SET secret=null,enabled=false,quarantined=true WHERE tenant_id=$1", [tenantId]);
       await client.query(
@@ -754,7 +757,9 @@ export class WorkspaceOffboarding {
       const energyStorage = await hasEnergyStorage(client);
       const experienceStorage = await hasEnergyExperience(client);
       const assistantStorage = await hasEnergyAssistantExpansion(client);
+      const utilityStorage = await hasUtilityPreparation(client);
       for (const [section, sql] of Object.entries(ERASE)) {
+        if (!utilityStorage && section === "utilityPreparations") continue;
         if (!assistantStorage && section.startsWith("assistant")) continue;
         if (!experienceStorage && section.startsWith("experience")) continue;
         if (!energyStorage && section.startsWith("energy")) continue;
@@ -770,7 +775,9 @@ export class WorkspaceOffboarding {
           ).rowCount
         )
           continue;
-        const n = (await client.query(sql, [tenantId])).rowCount;
+        const statement = section === "assistantNotices" && !utilityStorage
+          ? `DELETE FROM energy_outage_notices WHERE id IN(SELECT id FROM energy_outage_notices WHERE tenant_id=$1 LIMIT ${LIMIT})` : sql;
+        const n = (await client.query(statement, [tenantId])).rowCount;
         processed += n;
         more ||= n === LIMIT;
       }
@@ -805,7 +812,8 @@ export class WorkspaceOffboarding {
           )
         ).rows[0].remains;
         const assistantRemains = assistantStorage && (await client.query("SELECT EXISTS(SELECT 1 FROM energy_away_periods WHERE tenant_id=$1) OR EXISTS(SELECT 1 FROM energy_insights WHERE tenant_id=$1) OR EXISTS(SELECT 1 FROM energy_outage_watches WHERE tenant_id=$1) OR EXISTS(SELECT 1 FROM energy_outage_notices WHERE tenant_id=$1) AS remains", [tenantId])).rows[0].remains;
-        if (!pending && !assistantRemains) {
+        const utilityRemains = utilityStorage && (await client.query("SELECT EXISTS(SELECT 1 FROM energy_utility_jobs WHERE tenant_id=$1) AS remains", [tenantId])).rows[0].remains;
+        if (!pending && !assistantRemains && !utilityRemains) {
           await client.query(
             "DELETE FROM workspace_retention WHERE tenant_id=$1",
             [tenantId],

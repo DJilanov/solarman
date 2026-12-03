@@ -164,6 +164,7 @@ async function main() {
       report.notificationsQuarantined !== true ||
       report.energyExperienceQuarantined !== true ||
       report.energyAssistantQuarantined !== true ||
+      report.utilityPreparationQuarantined !== true ||
       report.notificationAccessAttempts !== 0 ||
       report.recoveryQuarantined !== true ||
       report.schemaUpgradeVerified !== true ||

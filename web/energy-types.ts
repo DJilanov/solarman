@@ -180,7 +180,7 @@ export interface EnergyData {
     enabled: boolean;
     holdApproved: boolean;
     active: boolean;
-    purpose: "outage" | "night" | null;
+    purpose: "outage" | "night" | "utility" | null;
     state: string | null;
     targetSoc: number | null;
     endsAt: string | null;

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { revokeUtilityPreparation } from "./energy-utility-lifecycle.mjs";
 import { BatteryController } from "./controller.mjs";
 import { parseFrame } from "./modbus.mjs";
 import { AccountSecurity } from "./account-security.mjs";
@@ -108,7 +109,7 @@ export class OutageControl {
       this.row?.account_id === r.account?.id && this.row?.device === r.device;
     const canPreemptNight = Boolean(
       this.active &&
-      this.row.purpose === "night" &&
+      ["night", "utility"].includes(this.row.purpose) &&
       this.row.state === "active" &&
       sameDevice &&
       r.lifecycle === "active" &&
@@ -192,6 +193,8 @@ export class OutageControl {
     } catch (error) {
       throw new OutageError(400, error.message);
     }
+    const utility = night?.purpose === "utility";
+    const purpose = night ? utility ? "utility" : "night" : "outage";
     const test = body.test === true;
     if (body.test !== undefined && typeof body.test !== "boolean")
       throw new OutageError(400, "Choose a valid outage preparation mode");
@@ -214,10 +217,10 @@ export class OutageControl {
       !night &&
       !test &&
       this.active &&
-      this.row.purpose === "night" &&
+      ["night", "utility"].includes(this.row.purpose) &&
       this.status().canPrepare
     )
-      return this.preemptNight(session, target, key);
+      return this.preemptAutomatic(session, target, key);
     const status = this.status();
     const nightReady = night && this.runtime.hub.energy.canPrepareNight(
       this.runtime,
@@ -277,6 +280,8 @@ export class OutageControl {
         await client.query("COMMIT");
         return duplicate;
       }
+      if (utility) await this.runtime.hub.energy.experience.utilityPreparation.permission(this.runtime, night.utilityJobId, client);
+      if (!night) await revokeUtilityPreparation(client, session.tenant_id, "manual-override");
       if (!state?.control_enabled)
         throw new OutageError(409, "Workspace control is not enabled");
       if (
@@ -301,7 +306,7 @@ export class OutageControl {
           id,
           targetSoc: target,
           test,
-          purpose: night ? "night" : "outage",
+          purpose,
         },
       };
       job = (
@@ -320,7 +325,7 @@ export class OutageControl {
         )
       ).rows[0];
       await client.query(
-        "INSERT INTO outage_preparations(id,tenant_id,account_id,device,binding,mapping,target_soc,state,test,attended_until,command_id,command_epoch,purpose,ends_at,planned_windows,energy_plan_id) VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11,$12,$13,$14,$15)",
+        "INSERT INTO outage_preparations(id,tenant_id,account_id,device,binding,mapping,target_soc,state,test,attended_until,command_id,command_epoch,purpose,ends_at,planned_windows,energy_plan_id,utility_job_id) VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,$11,$12,$13,$14,$15,$16)",
         [
           id,
           session.tenant_id,
@@ -333,12 +338,14 @@ export class OutageControl {
           test ? this.runtime.commissioning.attended_until : null,
           jobId,
           epoch,
-          night ? "night" : "outage",
+          purpose,
           night?.endsAt ?? null,
           night ? JSON.stringify(night.windows) : null,
-          night?.planId ?? null,
+          utility ? null : night?.planId ?? null,
+          utility ? night.utilityJobId : null,
         ],
       );
+      if (utility) await client.query("UPDATE energy_utility_jobs SET preparation_id=$3,control_epoch=$4 WHERE tenant_id=$1 AND id=$2 AND state='preparing'", [session.tenant_id, night.utilityJobId, id, epoch]);
       await client.query(
         "UPDATE command_executions SET status='interrupted',completed_at=clock_timestamp(),message='Cancelled by outage preparation' WHERE tenant_id=$1 AND id<>$2 AND status='queued' AND action IN('topup','resume','enable_controls','commission_topup','commission_recovery','verify')",
         [session.tenant_id, jobId],
@@ -360,7 +367,7 @@ export class OutageControl {
   }
 
   /** @param {object} session @param {number} target @param {string} key @returns {Promise<object>} */
-  async preemptNight(session, target, key) {
+  async preemptAutomatic(session, target, key) {
     const client = await this.pool.connect();
     let job;
     try {
@@ -371,6 +378,7 @@ export class OutageControl {
         "SELECT tenant_id FROM controller_state WHERE tenant_id=$1 FOR UPDATE",
         [session.tenant_id],
       );
+      await revokeUtilityPreparation(client, session.tenant_id, "manual-override");
       const previous = await this.existing(
         session.id,
         key,
@@ -384,14 +392,14 @@ export class OutageControl {
       }
       const current = (
         await client.query(
-          "SELECT id FROM outage_preparations WHERE tenant_id=$1 AND id=$2 AND purpose='night' AND state='active' FOR UPDATE",
+          "SELECT id FROM outage_preparations WHERE tenant_id=$1 AND id=$2 AND purpose IN('night','utility') AND state='active' FOR UPDATE",
           [session.tenant_id, this.row.id],
         )
       ).rows[0];
       if (!current)
         throw new OutageError(
           409,
-          "The active night plan changed; review its current state",
+          "The active automatic preparation changed; review its current state",
         );
       const pending = await client.query(
         "SELECT 1 FROM command_executions WHERE tenant_id=$1 AND action='outage_preempt' AND status IN('queued','running')",
@@ -438,13 +446,13 @@ export class OutageControl {
           await this.load();
           if (
             !this.row ||
-            this.row.purpose !== "night" ||
+            !["night", "utility"].includes(this.row.purpose) ||
             this.row.id !== job.detail.outage.previousNightId ||
             (!this.active && this.row.state !== "restored")
           )
             throw new OutageError(
               409,
-              "The active night plan changed; review its current state",
+              "The active automatic preparation changed; review its current state",
             );
           await this.pool.query(
             "UPDATE command_executions SET status='running' WHERE tenant_id=$1 AND id=$2 AND status='queued'",
@@ -548,6 +556,7 @@ export class OutageControl {
           return duplicate;
         }
       }
+      if (session) await revokeUtilityPreparation(client, this.runtime.tenantId, "manual-override");
       const state = (
         await client.query(
           "UPDATE controller_state SET paused=true,manual_topup=false,topup_expires_at=null,control_epoch=control_epoch+1,updated_at=clock_timestamp() WHERE tenant_id=$1 RETURNING control_epoch",
@@ -870,12 +879,14 @@ export class OutageControl {
       throw new OutageError(409, "Outage control permission changed");
     if (this.row.purpose === "night")
       await r.hub.energy.authorizeNative(this.row, r.clockEvidence(Date.now()));
+    if (this.row.purpose === "utility")
+      await r.hub.energy.experience.utilityPreparation.authorizeNative(r, this.row, r.clockEvidence(Date.now()));
     const run = await currentCommissioning(this.pool, r.tenantId);
     const clock = r.clockEvidence(Date.now());
     if (
       !matchingControlFirmware(state.verification?.firmware, r.firmware) ||
       !clock?.fresh ||
-      (!clock.passed && this.row.purpose !== "night")
+      (!clock.passed && !["night", "utility"].includes(this.row.purpose))
     )
       throw new OutageError(
         409,

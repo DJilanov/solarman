@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseFrame } from "./modbus.mjs";
+import { revokeUtilityPreparation } from "./energy-utility-lifecycle.mjs";
 import {
   commissioningAllowed,
   commissioningBinding,
@@ -307,11 +308,12 @@ export class ControlJournal {
     await this.load();
   }
 
-  /** @param {{pause?: boolean, cancelStarts?: boolean, revokeControl?: boolean}} [options] @returns {Promise<void>} */
+  /** @param {{pause?: boolean, cancelStarts?: boolean, revokeControl?: boolean,manualOverride?:boolean}} [options] @returns {Promise<void>} */
   async requestCleanup({
     pause = false,
     cancelStarts = false,
     revokeControl = false,
+    manualOverride = false,
   } = {}) {
     const connection = await this.pool.connect();
     try {
@@ -327,6 +329,7 @@ export class ControlJournal {
       const currentBinding =
         control?.account_id === this.context.accountId &&
         control?.device_sn === this.context.device;
+      if (manualOverride && currentBinding) await revokeUtilityPreparation(connection, this.context.tenantId, "manual-override");
       if (revokeControl && !currentBinding)
         throw new Error(
           "The inverter binding changed before verification was revoked",

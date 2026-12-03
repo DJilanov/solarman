@@ -28,6 +28,8 @@ import { IncidentSummary } from "./incident-summary";
 import type { Analytics, ControllerStatus } from "./types";
 
 export function appPolicyStatus(controller: ControllerStatus): string {
+  if (controller.outage?.active && controller.outage.purpose === "utility")
+    return "Automatic outage preparation is holding your reserve until the outage ends and grid supply is stable.";
   if (controller.outage?.active && controller.outage.purpose === "night")
     return controller.outage.state === "active"
       ? "Night savings is holding energy until the cheap period ends."

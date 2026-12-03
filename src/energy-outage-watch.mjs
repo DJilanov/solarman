@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { SecurityError } from "./account-security.mjs";
-import { sealSecret, openSecret } from "./stored-secret.mjs";
+import { openSecret } from "./stored-secret.mjs";
 import { requireActiveTenant } from "./tenant-lifecycle.mjs";
 import { EnergyUtility } from "./energy-utility.mjs";
 import { validateUtilityReference, UTILITY_SOURCE } from "./energy-utility-model.mjs";
 import { energyLocalTime } from "./energy-time.mjs";
+import { writeUtilityWatch } from "./energy-utility-settings.mjs";
 
 /** @param {object} row @param {Buffer} key @returns {object} */
 export function openOutageReference(row, key) {
@@ -26,11 +27,12 @@ export class EnergyOutageWatch {
 
   /** @param {object} runtime @returns {Promise<object>} */
   async status(runtime) {
-    const [watch, notices] = await Promise.all([
-      this.pool.query("SELECT id,revision::text,reference_kind AS kind,reference_hint AS hint,enabled,quarantined,checked_at AS \"checkedAt\",attempted_at AS \"attemptedAt\",last_code AS code FROM energy_outage_watches WHERE tenant_id=$1", [runtime.tenantId]),
+    const [watch, notices, jobs] = await Promise.all([
+      this.pool.query("SELECT id,revision::text,reference_kind AS kind,reference_hint AS hint,enabled,quarantined,checked_at AS \"checkedAt\",attempted_at AS \"attemptedAt\",last_code AS code,automatic,property_confirmed AS \"propertyConfirmed\",target_mode AS \"targetMode\",policy_code AS \"policyCode\" FROM energy_outage_watches WHERE tenant_id=$1", [runtime.tenantId]),
       this.pool.query("SELECT n.id,n.starts_at AS \"startsAt\",n.ends_at AS \"endsAt\",n.detail,n.scope,n.source_url AS \"sourceUrl\",n.fetched_at AS \"fetchedAt\",n.seen_at AS \"seenAt\" FROM energy_outage_notices n JOIN energy_outage_watches w ON w.id=n.watch_id WHERE n.tenant_id=$1 AND w.enabled AND NOT w.quarantined AND w.account_id=$2 AND w.device=$3 AND n.withdrawn_at IS NULL AND n.ends_at>clock_timestamp() ORDER BY n.starts_at,n.id LIMIT 30", [runtime.tenantId, runtime.account?.id ?? null, runtime.device ?? ""]),
+      this.experience.utilityPreparation.status(runtime.tenantId),
     ]);
-    return { watch: watch.rows[0] ?? null, notices: notices.rows, sourceUrl: UTILITY_SOURCE };
+    return { watch: watch.rows[0] ?? null, notices: notices.rows, jobs, sourceUrl: UTILITY_SOURCE };
   }
 
   /** @param {object} session @param {object} runtime @param {object} body @returns {Promise<object>} */
@@ -49,19 +51,13 @@ export class EnergyOutageWatch {
       await client.query("SELECT id FROM tenants WHERE id=$1 FOR UPDATE", [runtime.tenantId]);
       await requireActiveTenant(client, runtime.tenantId);
       if (this.hub.accountUpdates.has(runtime.tenantId)) throw new SecurityError(409, "An account update is already in progress");
-      const current = (await client.query("SELECT * FROM energy_outage_watches WHERE tenant_id=$1 FOR UPDATE", [runtime.tenantId])).rows[0];
-      if (String(current?.revision ?? 0) !== body.revision) throw new SecurityError(409, "The outage watch changed. Refresh before saving");
-      await this.experience.cancelMessages(client, runtime.tenantId, "outage-notice");
-      if (reference) {
-        const account = (await client.query("SELECT id,device_sn FROM solarman_accounts WHERE tenant_id=$1", [runtime.tenantId])).rows[0];
-        if (!account || account.id !== runtime.account?.id || account.device_sn !== runtime.device || !runtime.device) throw new SecurityError(409, "Select an inverter before enabling an outage watch");
-        const id = current?.id ?? randomUUID(), hint = reference.kind === "area" ? `${reference.municipality} · ${reference.area}`.slice(0, 80) : `…${reference.point.slice(-4)}`;
-        const secret = sealSecret(reference, this.hub.key, `solarman-outage:${runtime.tenantId}:${id}:v1`);
-        await client.query("INSERT INTO energy_outage_watches(id,tenant_id,account_id,device,reference_kind,reference_hint,secret,enabled) VALUES($1,$2,$3,$4,$5,$6,$7,true) ON CONFLICT(tenant_id) DO UPDATE SET account_id=$3,device=$4,reference_kind=$5,reference_hint=$6,secret=$7,enabled=true,quarantined=false,revision=energy_outage_watches.revision+1,checked_at=null,attempted_at=null,last_code=null,updated_at=clock_timestamp()", [id, runtime.tenantId, account.id, account.device_sn, reference.kind, hint, secret]);
-        await client.query("UPDATE energy_outage_notices SET withdrawn_at=clock_timestamp() WHERE tenant_id=$1 AND withdrawn_at IS NULL", [runtime.tenantId]);
-      } else if (current) {
-        await client.query("UPDATE energy_outage_watches SET enabled=false,secret=null,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1", [runtime.tenantId]);
-      }
+      if (body.automatic !== undefined && typeof body.automatic !== "boolean") throw new SecurityError(400, "Choose whether to prepare the battery automatically");
+      await writeUtilityWatch(client, this.hub.key, {
+        tenantId: runtime.tenantId, accountId: runtime.account?.id, device: runtime.device, userId: session.id,
+        revision: body.revision, reference: reference ?? null, automatic: body.action === "save" && body.automatic === true,
+        propertyConfirmed: body.propertyConfirmed === true, automationConsent: body.automationConsent === true,
+        targetMode: body.targetMode ?? "calculated",
+      });
     });
     return this.status(runtime);
   }
@@ -100,6 +96,19 @@ export class EnergyOutageWatch {
     } catch (error) {
       const code = ["utility-capacity", "utility-format", "utility-no-publication", "utility-ambiguous-time", "utility-too-large"].includes(error?.message) ? error.message : "utility-unavailable";
       await this.pool.query("UPDATE energy_outage_watches SET last_code=$4 WHERE tenant_id=$1 AND id=$2 AND revision=$3", [runtime.tenantId, watch.id, watch.revision, code]);
+      if (watch.automatic) {
+        const client = await this.pool.connect();
+        try {
+          await client.query("BEGIN");
+          await this.experience.enqueue(client, runtime.tenantId, `outage:${watch.id}:unavailable:${energyLocalTime(Date.now(), runtime.timezone).day}`, "outage-notice", language => ({
+            title: language === "bg" ? "Проверката на ЕРМ Запад е недостъпна" : "ERM Zapad checks are unavailable",
+            text: language === "bg" ? "Планираните прекъсвания не могат да бъдат потвърдени. Проверете официалния портал; запазеният резерв не се премахва." : "Planned outages cannot be confirmed. Check the official portal; an existing reserve is not removed.",
+            watchRevision: String(watch.revision), outageWatchFailure: true,
+          }), Date.now() + 6 * 3600000);
+          await client.query("COMMIT");
+        } catch (failure) { await client.query("ROLLBACK"); throw failure; }
+        finally { client.release(); }
+      }
       return { accepted: false, reason: code };
     }
   }
@@ -114,6 +123,8 @@ export class EnergyOutageWatch {
 
   /** @param {object} job @returns {Promise<boolean>} */
   async current(job) {
+    if (job.payload.utilityJobId) return this.experience.utilityPreparation.currentNotification(job);
+    if (job.payload.outageWatchFailure) return (await this.pool.query("SELECT 1 FROM energy_outage_watches WHERE tenant_id=$1 AND revision::text=$2 AND enabled AND automatic AND NOT quarantined AND last_code IS NOT NULL AND last_code<>'ready'", [job.tenant_id, job.payload.watchRevision])).rowCount > 0;
     return Boolean((await this.pool.query("SELECT 1 FROM energy_outage_watches w JOIN solarman_accounts a ON a.tenant_id=w.tenant_id AND a.id=w.account_id AND a.device_sn=w.device JOIN tenants t ON t.id=w.tenant_id WHERE w.tenant_id=$1 AND w.enabled AND NOT w.quarantined AND w.revision::text=$3 AND w.last_code='ready' AND w.checked_at>clock_timestamp()-interval '6 hours' AND t.lifecycle='active' AND $2 LIKE 'outage:'||w.id::text||':%' AND EXISTS(SELECT 1 FROM energy_outage_notices n WHERE n.watch_id=w.id AND n.withdrawn_at IS NULL AND n.ends_at>clock_timestamp())", [job.tenant_id, job.event_key, job.payload.watchRevision ?? ""])).rowCount);
   }
 }

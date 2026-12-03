@@ -11,6 +11,11 @@ const expected = {
   index: '<script src="/assets/new.js"></script>',
 };
 
+test("rollback preserves customer-reference outage policies and their physical recovery obligations", () => {
+  assert.throws(() => assertRollbackCompatibility(["032_utility_preparation.sql"], ["031_energy_assistant.sql"]), /preserves utility outage automation/);
+  assert.doesNotThrow(() => assertRollbackCompatibility(["032_utility_preparation.sql"], ["032_utility_preparation.sql"]));
+});
+
 test("rollback cannot bypass enrolled passkeys or discard customer terms acceptance", () => {
   for (const version of ["028_passkeys.sql", "029_service_terms.sql"]) {
     assert.throws(() => assertRollbackCompatibility([version], []), /Rollback requires a release/);

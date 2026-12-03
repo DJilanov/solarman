@@ -6,6 +6,7 @@ import { previewAwayPlan } from "./energy-away-model.mjs";
 import { assessEnergyInsights } from "./energy-insights-model.mjs";
 import { parseUtilityPublication } from "./energy-utility-model.mjs";
 import { learnEnergyDemand } from "./energy-history.mjs";
+import { planUtilityPreparation } from "./energy-utility-plan.mjs";
 if (!parentPort)
   throw new Error("Energy planning runs in its calculation worker");
 try {
@@ -15,6 +16,7 @@ try {
   if (workerData.kind === "experience") {
     const { profile, rows, solar, request } = workerData.input;
     if (workerData.action === "outage") value = planOutage(profile, rows, solar, request);
+    else if (workerData.action === "utility-preparation") value = planUtilityPreparation(profile, rows, solar, request.notice, request.targetMode, workerData.input.now);
     else if (workerData.action === "load") value = planLoadTask(profile, solar, rows, request, workerData.input.reservations ?? []);
     else if (workerData.action === "schedule") value = planApplianceSchedule(profile, solar, rows, workerData.input.tasks, workerData.input.now);
     else if (workerData.action === "away") value = previewAwayPlan(profile, rows, solar, request, workerData.input.occupancy, workerData.input.now);

@@ -1,4 +1,4 @@
-import { emptyEnergyProfile, energySiteHash } from "./energy-profile.mjs";
+import { emptyEnergyProfile, energySiteHash, energyProfileHash } from "./energy-profile.mjs";
 import { quarantineEnergy } from "./energy-lifecycle.mjs";
 import { verifyStoredOutageReferences } from "./energy-outage-watch.mjs";
 import { sealSecret } from "./stored-secret.mjs";
@@ -216,6 +216,12 @@ async function createAuthenticationFixture(
     "INSERT INTO energy_settings(tenant_id,profile,automatic,approval_binding,approved_by) VALUES($1,$2,true,$3,$4)",
     [tenant, energyProfile, observationBinding(identity), user],
   );
+  await pool.query("UPDATE energy_outage_watches SET reference_kind='customer-number',reference_hint='Isolated utility fixture',secret=$2,automatic=true,property_confirmed=true,approved_by=$3,approval_binding=$4,energy_revision=1,profile_hash=$5,approved_at=clock_timestamp() WHERE tenant_id=$1", [tenant, sealSecret({ kind: "customer-number", point: "310000000001" }, key, `solarman-outage:${tenant}:${watchId}:v1`), user, observationBinding(identity), energyProfileHash(energyProfile)]);
+  for (const state of ["planned", "preparing", "holding", "restoring"]) {
+    const noticeId = randomUUID();
+    await pool.query("INSERT INTO energy_outage_notices(id,tenant_id,watch_id,source_key,starts_at,ends_at,detail,scope,source_url,fetched_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '4 hours',clock_timestamp()+interval '8 hours','Isolated utility recovery canary','customer-number','https://ermzapad.bg/bg/za-klienta/prekusvania/',clock_timestamp())", [noticeId, tenant, watchId, noticeId]);
+    await pool.query("INSERT INTO energy_utility_jobs(id,tenant_id,watch_id,notice_id,watch_revision,account_id,device,binding,control_epoch,energy_revision,profile_hash,target_soc,charge_at,starts_at,ends_at,prediction,state) VALUES($1,$2,$3,$4,1,$5,$6,$7,1,1,$8,100,clock_timestamp(),clock_timestamp()+interval '4 hours',clock_timestamp()+interval '8 hours','{}',$9)", [randomUUID(), tenant, watchId, noticeId, account, device, observationBinding(identity), energyProfileHash(energyProfile), state]);
+  }
   await pool.query(
     "INSERT INTO energy_forecasts(id,tenant_id,site_hash,fetched_at,expires_at,payload) VALUES($1,$2,$3,clock_timestamp(),clock_timestamp()+interval '3 hours',$4)",
     [
@@ -943,6 +949,10 @@ export async function restoreDrill(header, dump) {
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM energy_experience_settings WHERE insights_enabled OR auto_replan")).rows[0].n, 0);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM energy_away_periods WHERE state='planned' AND returns_at>clock_timestamp()")).rows[0].n, 0);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM energy_outage_watches WHERE enabled OR NOT quarantined")).rows[0].n, 0);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM energy_outage_watches WHERE automatic OR approved_by IS NOT NULL OR approval_binding IS NOT NULL")).rows[0].n, 0);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM energy_utility_jobs WHERE state IN('planned','preparing','holding','restoring')")).rows[0].n, 0);
+    assert.ok((await pool.query("SELECT count(*)::int AS n FROM energy_utility_jobs WHERE state='quarantined'")).rows[0].n >= 4);
+    report.utilityPreparationQuarantined = true;
     await verifyStoredOutageReferences(pool, encryptionKey(header.credentialKey));
     report.energyAssistantQuarantined = true;
     report.energyExperienceQuarantined = true;

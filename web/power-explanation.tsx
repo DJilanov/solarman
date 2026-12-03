@@ -15,6 +15,8 @@ export function PowerExplanation({ data, stale }: { data: OverviewData; stale: b
   else if (holding)
     message = tr(controller.outage?.purpose === "night"
       ? "The battery is being held for daytime use. The night plan will restore your normal reserve."
+      : controller.outage?.purpose === "utility"
+        ? "Automatic outage preparation is holding your reserve until the outage ends and grid supply is stable."
       : "Stored energy is reserved for an outage. Return to normal when you are ready to use it.");
   else if (latest.batteryW < -100)
     message = latest.pvW - latest.loadW >= 250 && latest.gridW <= 250

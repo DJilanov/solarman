@@ -78,6 +78,7 @@ export class EnergyUtility {
 
   /** @param {object} reference @returns {Promise<object[]>} */
   async notices(reference) {
+    if (reference.kind === "customer-number") return parseUtilityPoint(new TextDecoder().decode(await this.request({ action: "viewitn_plan", itn: reference.point, user: "", lat: "0", lon: "0" })), reference);
     if (reference.kind === "supply-point") return parseUtilityPoint(new TextDecoder().decode(await this.request({ action: "viewpod_plan", pod: reference.point, user: "", lat: "0", lon: "0" })));
     const published = await this.publications();
     return published.filter(notice => utilityAreaKey(notice.municipality) === utilityAreaKey(reference.municipality) && utilityAreaKey(notice.area) === utilityAreaKey(reference.area));

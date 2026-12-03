@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { ArrowLeft, Bell, CalendarClock, Download, Lightbulb, TrendingUp } from "lucide-react";
 import { useWorkspace } from "./context";
 import { request, useData, isUnconfirmedResponse } from "./api";
@@ -33,7 +33,12 @@ function downloadReport(report: NonNullable<EnergyToolsData["report"]>): void {
 
 export default function EnergyToolsPage(): ReactNode {
   const { session } = useWorkspace(), timezone = session.tenant.timezone;
+  const location = useLocation();
   const { data, loading, error: loadError, reload } = useData<EnergyToolsData>("/energy/tools", 30000);
+  const hasData = Boolean(data);
+  useEffect(() => {
+    if (hasData && location.hash === "#power-cuts") document.getElementById("power-cuts")?.scrollIntoView({ block: "start" });
+  }, [hasData, location.hash]);
   const [pending, setPending] = useState(false), [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState<string | null>(null), [failed, setFailed] = useState(false);
   const [dirty, setDirty] = useState(false), [enabled, setEnabled] = useState(false);
@@ -131,7 +136,7 @@ export default function EnergyToolsPage(): ReactNode {
         <Link className="text-link" to="/settings/notifications">{tr("Manage notification devices")}</Link>
       </Panel>
     </div>
-    {data.outageWatch && <OutageWatch data={data.outageWatch} reload={reload} />}
+    {data.outageWatch && <section id="power-cuts" style={{ scrollMarginTop: "6rem" }}><OutageWatch data={data.outageWatch} reload={reload} /></section>}
     <Panel title={tr("Appliance planner")} action={<Lightbulb size={22} />}>
       <p>{tr("Choose a deadline and running time. The planner compares conservative solar surplus and your tariff. Reminders prompt you to start the appliance manually.")}</p>
       <p className="fine-print">{tr("Plans share the available solar after household and battery needs. Started or already-reminded tasks keep their times. Appliances are switched on manually.")}</p>

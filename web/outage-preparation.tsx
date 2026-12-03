@@ -215,6 +215,10 @@ export default function OutagePreparationPage(): ReactNode {
             </Link>
           </Notice>
         )}
+      {preparation?.purpose === "utility" && openStates.has(preparation.state) && <Notice tone="info">
+        {tr("Automatic outage preparation is active. A manual change here pauses future automatic preparations.")}{" "}
+        <Link to="/controls/energy-tools#power-cuts">{tr("Review planned power cuts")}</Link>
+      </Notice>}
       {loadError && <Notice tone="danger">{tr(loadError)}</Notice>}
       {error && <Notice tone="danger">{tr(error)}</Notice>}
       {uncertain && (

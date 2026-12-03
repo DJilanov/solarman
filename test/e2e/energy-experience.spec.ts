@@ -273,3 +273,40 @@ test("a preference draft cannot silently overwrite a newer saved revision", asyn
   await expect(page.getByLabel("Morning briefing", { exact: true })).toHaveValue("08:20");
   await expect(page.getByLabel("Current dashboard password", { exact: true })).toHaveValue("");
 });
+
+test("customer outage automation requires explicit property confirmation and explains the reserve plan on Bulgarian mobile", async ({ page }) => {
+  await signIn(page);
+  const data = fixture();
+  data.outageWatch = { watch: null, notices: [], jobs: [], sourceUrl: "https://ermzapad.bg/bg/za-klienta/prekusvania/" };
+  await page.route("**/api/energy/tools", route => route.fulfill({ json: data }));
+  await page.route("**/api/energy/tools/outage-watch", async route => {
+    const body = route.request().postDataJSON() as { reference: { kind: string; point: string }; automatic: boolean; propertyConfirmed: boolean; automationConsent: boolean; currentPassword: string; targetMode: string };
+    expect(body.reference).toEqual({ kind: "customer-number", point: "310000000001" });
+    expect(body.automatic && body.propertyConfirmed && body.automationConsent).toBe(true);
+    expect(body.currentPassword).toBe("private-utility-fixture");
+    expect(body.targetMode).toBe("calculated");
+    data.outageWatch!.watch = { id: "utility-watch", revision: "1", kind: "customer-number", hint: "…0001", enabled: true, quarantined: false, checkedAt: new Date().toISOString(), attemptedAt: new Date().toISOString(), code: "ready", automatic: true, propertyConfirmed: true, targetMode: "calculated", policyCode: "ready" };
+    await route.fulfill({ json: data.outageWatch });
+  });
+  await page.goto("/controls/energy-tools");
+  await page.getByRole("button", { name: "Set up an outage watch", exact: true }).click();
+  await page.getByLabel("Customer number · 12 digits", { exact: true }).fill("310000000001");
+  await page.getByLabel("Automatically charge and hold a reserve for published outages", { exact: true }).check();
+  await page.getByLabel("This reference identifies only the property connected to this inverter", { exact: true }).check();
+  await page.getByLabel("Allow periodic read-only provider checks and a daily notification summary for new notices", { exact: true }).check();
+  await page.getByLabel("Password to save the outage watch", { exact: true }).fill("private-utility-fixture");
+  await page.getByRole("button", { name: "Save outage watch", exact: true }).click();
+  await expect(page.getByText("Automatic battery preparation is on", { exact: true })).toBeVisible();
+  await expect(page.getByText("310000000001", { exact: true })).toHaveCount(0);
+  const start = Date.now() + 8 * 3600000, end = start + 4 * 3600000;
+  data.outageWatch!.jobs = [{ id: "planned-job", noticeId: "notice", state: "planned", targetSoc: 90, chargeAt: new Date(Date.now() + 3600000).toISOString(), startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), restoreAfter: null, code: null, attempts: 0, nextAttemptAt: null, preparationId: null, updatedAt: new Date().toISOString(), prediction: { readyBeforeStart: true, chargeHours: 4.5, reason: "calculated-reserve", feasible: true, solarCoverage: 1, estimatedCost: 0.5, currency: "EUR" } }];
+  await page.reload();
+  await expect(page.getByText("Preparation scheduled · 90%", { exact: true })).toBeVisible();
+  await page.locator(".language-switch select").selectOption("bg");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText("Автоматичната подготовка на батерията е включена", { exact: true })).toBeVisible();
+  await expect(page.getByText("Подготовката е планирана · 90%", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByText("Подготовката е планирана · 90%", { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/utility-preparation-bg.png", fullPage: false });
+});

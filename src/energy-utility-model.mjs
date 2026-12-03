@@ -10,6 +10,10 @@ export function utilityAreaKey(value) { return value.normalize("NFKC").toLocaleU
 /** @param {object} body @returns {object} */
 export function validateUtilityReference(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Enter the municipality and settlement or district as published by ERM Zapad");
+  if (body.kind === "customer-number") {
+    if (typeof body.point !== "string" || !/^\d{12}$/.test(body.point.trim())) throw new Error("Enter the 12-digit ERM Zapad customer number from your bill");
+    return { kind: "customer-number", point: body.point.trim() };
+  }
   if (body.kind === "supply-point") {
     if (typeof body.point !== "string" || !/^32Z[A-Z0-9]{13}$/.test(body.point.trim().toUpperCase())) throw new Error("Enter the 16-character supply-point code starting with 32Z from your bill");
     return { kind: "supply-point", point: body.point.trim().toUpperCase() };
@@ -67,15 +71,24 @@ export function parseUtilityPublication(text) {
 }
 
 /** @param {string} html @returns {object[]} */
-export function parseUtilityPoint(html) {
+export function parseUtilityPoint(html, reference = null, now = Date.now()) {
   const text = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+  if (reference?.kind === "customer-number") {
+    const empty = text.trim().replace(/^\uFEFF/, "").trim().match(/^За клиентски номер (\d{12}) към (\d{2}\.\d{2}\.\d{4}) (\d{2}:\d{2}) няма планирани прекъсвания за следващите 48 часа[.!]?$/iu);
+    if (empty) {
+      if (empty[1] !== reference.point || Math.abs(now - utilityInstant(empty[2], empty[3])) > 15 * 60000) throw new Error("utility-format");
+      return [];
+    }
+    if (!text.includes(reference.point)) throw new Error("utility-format");
+  }
   if (!/планиран/iu.test(text)) throw new Error("utility-format");
-  const notices = [...text.matchAll(/(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2})[^\d]{0,40}(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2})/g)].map(match => {
+  const windows = text.replace(/към\s+\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}/giu, "");
+  const notices = [...windows.matchAll(/(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2})[^\d]{0,40}(\d{2}\.\d{2}\.\d{4})\s+(\d{2}:\d{2})/g)].map(match => {
     const start = utilityInstant(match[1], match[2]), end = utilityInstant(match[3], match[4]);
     if (end <= start || end - start > 3 * 86400000) throw new Error("utility-format");
-    return { key: createHash("sha256").update(`${start}:${end}`).digest("hex"), startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), detail: "ERM Zapad · planned work", scope: "supply-point", sourceUrl: UTILITY_SOURCE };
+    return { key: createHash("sha256").update(`${start}:${end}`).digest("hex"), startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), detail: "ERM Zapad · planned work", scope: reference?.kind === "customer-number" ? "customer-number" : "supply-point", sourceUrl: UTILITY_SOURCE };
   });
   // The portal has no documented empty-result contract. Unknown replies are unavailable.
-  if (!notices.length || notices.length > 30) throw new Error("utility-format");
+  if (!notices.length || notices.length > 30 || [...windows.matchAll(/\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}/g)].length !== notices.length * 2) throw new Error("utility-format");
   return notices;
 }

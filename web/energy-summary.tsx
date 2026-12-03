@@ -24,7 +24,8 @@ export function EnergySummary(): ReactNode {
             )
           ? "Returning to normal"
           : "Applying night settings",
-    outage = data.control.active && data.control.purpose === "outage",
+    utility = data.control.active && data.control.purpose === "utility",
+    outage = data.control.active && ["outage", "utility"].includes(data.control.purpose ?? ""),
     plan = data.plan;
   return (
     <Panel title={tr("Energy outlook")} action={<Moon size={20} />}>
@@ -53,6 +54,8 @@ export function EnergySummary(): ReactNode {
                 ? tr("Return to daytime use at {{time}}", {
                     time: when(data.control.endsAt, data.profile.timezone),
                   })
+                : utility
+                  ? tr("Automatic outage preparation is holding your reserve until the outage ends and grid supply is stable.")
                 : outage
                   ? tr("Battery reserved until you return to normal")
                   : plan?.state === "scheduled"
@@ -80,10 +83,11 @@ export function EnergySummary(): ReactNode {
             </p>
           </div>
         )}
-        <Link className="button secondary" to="/controls/night-savings">
+        <Link className="button secondary" to={utility ? "/controls/energy-tools#power-cuts" : "/controls/night-savings"}>
           {tr(
             data.missing.length
               ? "Set up energy planning"
+              : utility ? "Review planned power cuts"
               : "Review night savings",
           )}{" "}
           <ArrowRight size={16} />

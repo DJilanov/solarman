@@ -689,6 +689,7 @@ export class TenantRuntime {
     );
     const reading = parseProviderReading(data, this.device);
     await this.health.upload(reading);
+    await this.hub.energy?.experience?.utilityPreparation?.observe(this, reading);
     const receivedAt = new Date().toISOString();
     this.telemetry = {
       source: "provider",
@@ -1625,6 +1626,10 @@ export class TenantRuntime {
       );
       return interrupted.rows[0];
     }
+    if (["resume", "topup", "enable_controls", "commission_controls", "commission_topup", "commission_recovery"].includes(action)) {
+      try { await this.hub.energy?.experience?.utilityPreparation?.manualOverride(this); }
+      catch (error) { await this.fail(job.id, error, false); throw error; }
+    }
     this.scheduled.add(job.id);
     if (["stop", "pause", "disable_controls"].includes(action)) {
       this.inhibitStarts = true;
@@ -1634,6 +1639,7 @@ export class TenantRuntime {
           pause: true,
           cancelStarts: true,
           revokeControl: action === "disable_controls",
+          manualOverride: true,
         });
       } catch (error) {
         this.scheduled.delete(job.id);

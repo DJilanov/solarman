@@ -1,3 +1,5 @@
+import { revokeUtilityPreparation } from "./energy-utility-lifecycle.mjs";
+
 /** @param {import('pg').Pool|import('pg').PoolClient} client @returns {Promise<boolean>} */
 export async function hasEnergyExperience(client) {
   return (await client.query("SELECT to_regclass('public.energy_experience_settings') IS NOT NULL AS present")).rows[0].present;
@@ -10,6 +12,7 @@ export async function hasEnergyAssistantExpansion(client) {
 
 /** @param {import('pg').Pool|import('pg').PoolClient} client @param {string|null} tenantId @returns {Promise<void>} */
 export async function quarantineEnergyAssistantExpansion(client, tenantId) {
+  await revokeUtilityPreparation(client, tenantId, "quarantined");
   if (!(await hasEnergyAssistantExpansion(client))) return;
   await client.query("UPDATE energy_experience_settings SET revision=revision+1,insights_enabled=false,insights_checked_at=null,insights_assessment=null,auto_replan=false,away_revision=away_revision+1,load_revision=load_revision+1,updated_at=clock_timestamp() WHERE($1::uuid IS NULL OR tenant_id=$1)", [tenantId]);
   await client.query("UPDATE energy_away_periods SET state='quarantined',cancelled_at=COALESCE(cancelled_at,clock_timestamp()),updated_at=clock_timestamp() WHERE($1::uuid IS NULL OR tenant_id=$1) AND state='planned' AND returns_at>clock_timestamp()", [tenantId]);

@@ -11,6 +11,7 @@ import { WorkQueue } from "./work-queue.mjs";
 import { EnergyAway } from "./energy-away.mjs";
 import { EnergyInsights } from "./energy-insights.mjs";
 import { EnergyOutageWatch } from "./energy-outage-watch.mjs";
+import { EnergyUtilityPreparation } from "./energy-utility-preparation.mjs";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
@@ -72,9 +73,11 @@ export class EnergyExperience {
     this.away = new EnergyAway(pool, hub);
     this.insights = new EnergyInsights(this);
     this.outageWatch = new EnergyOutageWatch(this);
+    this.utilityPreparation = new EnergyUtilityPreparation(this);
+    this.utilityCursor = null;
   }
 
-  /** @param {'outage'|'load'|'schedule'|'away'|'normal-demand'|'insights'|'publication'} action @param {object} context @param {object} request @returns {Promise<object>} */
+  /** @param {'outage'|'utility-preparation'|'load'|'schedule'|'away'|'normal-demand'|'insights'|'publication'} action @param {object} context @param {object} request @returns {Promise<object>} */
   async calculate(action, context, request) {
     if (this.calculations.items.length >= 10 || this.stopping)
       throw new SecurityError(429, "Energy calculations are busy. Try again shortly");
@@ -356,14 +359,16 @@ export class EnergyExperience {
   /** @returns {Promise<void>} */
   async tick() {
     if (this.stopping || this.hub.stopping) return;
-    const [preferences, tasks, assistants, watches] = await Promise.all([
+    const [preferences, tasks, assistants, watches, utilities] = await Promise.all([
       this.pool.query("SELECT s.*,a.timezone,COALESCE((SELECT jsonb_agg(b.kind) FROM energy_briefing_receipts b WHERE b.tenant_id=s.tenant_id AND b.day=(clock_timestamp() AT TIME ZONE a.timezone)::date),'[]') AS sent_kinds FROM energy_experience_settings s JOIN tenants t ON t.id=s.tenant_id JOIN solarman_accounts a ON a.tenant_id=s.tenant_id WHERE s.briefings_enabled AND t.lifecycle='active' AND EXISTS(SELECT 1 FROM notification_channels c WHERE c.tenant_id=s.tenant_id AND c.enabled AND NOT c.quarantined AND c.revoked_at IS NULL) AND ($1::uuid IS NULL OR s.tenant_id>$1) ORDER BY s.tenant_id LIMIT 5", [this.cursor]),
       this.pool.query("SELECT id,tenant_id,revision FROM energy_load_tasks WHERE state='planned' AND reminder_enabled AND reminded_at IS NULL AND suggested_at<=clock_timestamp() ORDER BY suggested_at LIMIT 10"),
       this.pool.query("SELECT s.tenant_id,s.insights_enabled,s.auto_replan FROM energy_experience_settings s JOIN tenants t ON t.id=s.tenant_id WHERE t.lifecycle='active' AND ($1::uuid IS NULL OR s.tenant_id>$1) AND ((s.insights_enabled AND(s.insights_checked_at IS NULL OR s.insights_checked_at<clock_timestamp()-interval '10 minutes')) OR (s.auto_replan AND(s.last_replan_at IS NULL OR s.last_replan_at<clock_timestamp()-interval '30 minutes') AND EXISTS(SELECT 1 FROM energy_forecasts f WHERE f.tenant_id=s.tenant_id AND f.expires_at>clock_timestamp() AND(s.replan_forecast_at IS NULL OR f.fetched_at>s.replan_forecast_at)) AND EXISTS(SELECT 1 FROM energy_load_tasks l WHERE l.tenant_id=s.tenant_id AND l.state='planned' AND l.suggested_at>clock_timestamp() AND l.reminded_at IS NULL))) ORDER BY s.tenant_id LIMIT 5", [this.assistantCursor]),
       this.pool.query("SELECT w.tenant_id FROM energy_outage_watches w JOIN tenants t ON t.id=w.tenant_id WHERE w.enabled AND NOT w.quarantined AND t.lifecycle='active' AND(w.attempted_at IS NULL OR w.attempted_at<clock_timestamp()-interval '3 hours') ORDER BY w.attempted_at NULLS FIRST LIMIT 2"),
+      this.pool.query("SELECT w.tenant_id FROM energy_outage_watches w JOIN tenants t ON t.id=w.tenant_id WHERE t.lifecycle='active' AND($1::uuid IS NULL OR w.tenant_id>$1) AND((w.automatic AND w.enabled AND NOT w.quarantined) OR EXISTS(SELECT 1 FROM energy_utility_jobs j WHERE j.tenant_id=w.tenant_id AND j.state IN('preparing','holding','restoring'))) ORDER BY w.tenant_id LIMIT 5", [this.utilityCursor]),
     ]);
     this.cursor = preferences.rows.length === 5 ? preferences.rows.at(-1).tenant_id : null;
     this.assistantCursor = assistants.rows.length === 5 ? assistants.rows.at(-1).tenant_id : null;
+    this.utilityCursor = utilities.rows.length === 5 ? utilities.rows.at(-1).tenant_id : null;
     const queue = (key, work) => {
       if (this.pending.has(key) || this.pending.size >= 5) return;
       const promise = work().catch(() => { console.error(JSON.stringify({ event: "energy_briefing_delayed" })); }).finally(() => this.pending.delete(key));
@@ -379,6 +384,7 @@ export class EnergyExperience {
       }
     });
     for (const watch of watches.rows) queue(`watch:${watch.tenant_id}`, async () => this.outageWatch.check(await this.hub.forTenant(watch.tenant_id)));
+    for (const utility of utilities.rows) queue(`utility:${utility.tenant_id}`, async () => this.utilityPreparation.tick(await this.hub.forTenant(utility.tenant_id)));
     for (const preference of preferences.rows) {
       const minute = energyLocalTime(Date.now(), preference.timezone).minute;
       for (const kind of ["morning", "evening"])

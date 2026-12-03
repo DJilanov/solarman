@@ -235,7 +235,7 @@ export interface ControllerStatus {
   outage?: {
     active: boolean;
     state: OutagePreparation["state"];
-    purpose?: "outage" | "night";
+    purpose?: "outage" | "night" | "utility";
     endsAt?: string | null;
     targetSoc: number;
     test: boolean;
@@ -401,7 +401,7 @@ export interface Command {
   completed_at: string | null;
 }
 export interface OutagePreparation {
-  purpose?: "outage" | "night";
+  purpose?: "outage" | "night" | "utility";
   endsAt?: string | null;
   id: string;
   state:

@@ -2,6 +2,8 @@ import path from "node:path";
 
 /** @param {string[]} applied @param {string[]} supported @returns {void} */
 export function assertRollbackCompatibility(applied, supported) {
+  if (applied.includes("032_utility_preparation.sql") && !supported.includes("032_utility_preparation.sql"))
+    throw new Error("Rollback requires a release that preserves utility outage automation; restore a pre-upgrade backup otherwise");
   if (applied.includes("029_service_terms.sql") && !supported.includes("029_service_terms.sql"))
     throw new Error("Rollback requires a release that records customer service terms acceptance");
   if (applied.includes("028_passkeys.sql") && !supported.includes("028_passkeys.sql"))

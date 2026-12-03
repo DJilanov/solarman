@@ -40,13 +40,21 @@ export interface EnergyInsightsData {
     lastSeenAt: string; resolvedAt: string | null; seenAt: string | null; snoozedUntil: string | null }[];
 }
 export interface OutageNotice {
-  id: string; startsAt: string; endsAt: string; detail: string; scope: "area" | "supply-point";
+  id: string; startsAt: string; endsAt: string; detail: string; scope: "area" | "supply-point" | "customer-number";
   sourceUrl: string; fetchedAt: string; seenAt: string | null;
 }
 export interface OutageWatchData {
-  watch: { id: string; revision: string; kind: "area" | "supply-point"; hint: string; enabled: boolean;
-    quarantined: boolean; checkedAt: string | null; attemptedAt: string | null; code: string | null } | null;
-  notices: OutageNotice[]; sourceUrl: string;
+  watch: { id: string; revision: string; kind: "area" | "supply-point" | "customer-number"; hint: string; enabled: boolean;
+    quarantined: boolean; checkedAt: string | null; attemptedAt: string | null; code: string | null;
+    automatic?: boolean; propertyConfirmed?: boolean; targetMode?: "calculated" | "full"; policyCode?: string | null } | null;
+  notices: OutageNotice[]; jobs?: UtilityPreparation[]; sourceUrl: string;
+}
+export interface UtilityPreparation {
+  id: string; noticeId: string; state: "planned" | "preparing" | "holding" | "restoring" | "completed" | "cancelled" | "blocked" | "quarantined";
+  targetSoc: number; chargeAt: string; startsAt: string; endsAt: string; restoreAfter: string | null;
+  code: string | null; attempts: number; nextAttemptAt: string | null; preparationId: string | null; updatedAt: string;
+  prediction: { readyBeforeStart: boolean; chargeHours: number; reason: string; feasible: boolean;
+    solarCoverage: number; estimatedCost: number; currency: string; sourceNotices?: { id: string }[] };
 }
 export interface EnergyBriefing {
   kind: "morning" | "evening"; at: string; day: string; currentSoc: number | null; readingAt: string | null;

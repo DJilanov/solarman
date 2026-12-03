@@ -838,7 +838,7 @@ export class EnergyPlanning {
     await client.query("SELECT pg_advisory_xact_lock(193401,24)");
     const count = (
       await client.query(
-        "SELECT count(*)::int AS n FROM energy_plans WHERE tenant_id<>$1 AND state=ANY($2::text[]) AND ends_at BETWEEN $3::timestamptz-interval '3 minutes' AND $3::timestamptz+interval '3 minutes'",
+        "SELECT((SELECT count(*) FROM energy_plans WHERE tenant_id<>$1 AND state=ANY($2::text[]) AND ends_at BETWEEN $3::timestamptz-interval '3 minutes' AND $3::timestamptz+interval '3 minutes')+(SELECT count(*) FROM energy_utility_jobs WHERE tenant_id<>$1 AND state IN('planned','preparing','holding','restoring') AND ends_at BETWEEN $3::timestamptz-interval '3 minutes' AND $3::timestamptz+interval '3 minutes'))::int AS n",
         [tenantId, PENDING, endsAt],
       )
     ).rows[0].n;
@@ -913,6 +913,10 @@ export class EnergyPlanning {
   }
   /** @param {object} runtime @param {object} settings @param {object} plan @returns {Promise<void>} */
   async begin(runtime, settings, plan) {
+    if (await this.experience.utilityPreparation.blocksNight(runtime.tenantId, plan.starts_at, plan.ends_at)) {
+      await this.pool.query("UPDATE energy_plans SET state='cancelled',code='outage-priority',updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND state='scheduled'", [runtime.tenantId, plan.id]);
+      return;
+    }
     const claimed = await this.pool.query(
       "UPDATE energy_plans p SET state='starting',start_attempts=start_attempts+1,next_start_at=null,code=null,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND state='scheduled' AND (next_start_at IS NULL OR next_start_at<=clock_timestamp()) AND EXISTS(SELECT 1 FROM energy_settings s WHERE s.tenant_id=p.tenant_id AND s.revision=p.settings_revision AND s.approval_binding=p.binding AND s.approved_by=p.approved_by) RETURNING p.*",
       [runtime.tenantId, plan.id],
@@ -1203,6 +1207,10 @@ export class EnergyPlanning {
       const pending = this.calculations.enqueue(async () => {
         const recommendation = await this.compute(runtime, settings);
         if (recommendation) {
+          if (await this.experience.utilityPreparation.blocksNight(settings.tenant_id, recommendation.starts_at, recommendation.ends_at)) {
+            await this.pool.query("UPDATE energy_plans SET state='blocked',code='outage-priority',updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND state='recommended'", [settings.tenant_id, recommendation.id]);
+            return;
+          }
           const client = await this.pool.connect();
           try {
             await client.query("BEGIN");

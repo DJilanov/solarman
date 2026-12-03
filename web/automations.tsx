@@ -87,6 +87,8 @@ export default function AutomationsPage(): ReactNode {
           {tr(
             controller.outage.purpose === "night"
               ? "Night savings is holding energy until the cheap period ends."
+              : controller.outage.purpose === "utility"
+                ? "Automatic outage preparation is holding your reserve until the outage ends and grid supply is stable."
               : "Outage reserve is active. Return to normal when you no longer need it.",
           )}{" "}
           <Link
@@ -94,12 +96,14 @@ export default function AutomationsPage(): ReactNode {
             to={
               controller.outage.purpose === "night"
                 ? "/controls/night-savings"
+                : controller.outage.purpose === "utility" ? "/controls/energy-tools#power-cuts"
                 : "/controls/outage"
             }
           >
             {tr(
               controller.outage.purpose === "night"
                 ? "Review night savings"
+                : controller.outage.purpose === "utility" ? "Review planned power cuts"
                 : "Manage outage reserve",
             )}
           </Link>
@@ -157,6 +161,10 @@ export default function AutomationsPage(): ReactNode {
         </Notice>
       )}
       <div className="automation-actions-grid">
+        <Panel title={tr("Planned power cuts")} subtitle={tr("ERM Zapad · battery preparation")}>
+          <p className="control-description">{tr("Watch your customer number and prepare a battery reserve before published outages.")}</p>
+          <Link className="button secondary" to="/controls/energy-tools#power-cuts">{tr("Review planned power cuts")}</Link>
+        </Panel>
         {!controller.outage?.active && (
           <Panel
             title={tr("App automation")}

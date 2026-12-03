@@ -36,6 +36,20 @@ test("only bounded current/future public document identifiers are read; unknown 
   assert.throws(() => validateUtilityReference({ kind: "supply-point", point: "123" }));
   assert.throws(() => validateUtilityReference({ kind: "area", municipality: "https://host", area: "<script>" }));
 });
+test("customer lookups accept only the observed complete, fresh empty-result contract for the requested account", () => {
+  const reference = validateUtilityReference({ kind: "customer-number", point: " 310000000001 " });
+  const now = Date.parse("2026-12-03T10:30:00Z");
+  const empty = "\ufeff За клиентски номер 310000000001 към 03.12.2026 12:30 няма планирани прекъсвания за следващите 48 часа";
+  assert.deepEqual(parseUtilityPoint(empty, reference, now), []);
+  assert.throws(() => parseUtilityPoint(empty.replace("310000000001", "310000000002"), reference, now));
+  assert.throws(() => parseUtilityPoint(empty, reference, now + 16 * 60000));
+  assert.throws(() => parseUtilityPoint("Няма информация", reference, now));
+  assert.throws(() => validateUtilityReference({ kind: "customer-number", point: "31000000001" }));
+  const notice = parseUtilityPoint("Клиентски номер 310000000001: Планирани прекъсвания 04.12.2026 08:30 — 04.12.2026 16:30", reference, now)[0];
+  assert.equal(notice.scope, "customer-number");
+  assert.equal(notice.startsAt, "2026-12-04T06:30:00.000Z");
+  assert.equal(JSON.stringify(notice).includes(reference.point), false);
+});
 test("utility HTTP reads reject oversized, failed, redirected and incorrect-content replies without following arbitrary URLs", async () => {
   await assert.rejects(readUtilityResponse(new Response("12345"), 4), /too-large/);
   await assert.rejects(readUtilityResponse(new Response("error", { status: 503 }), 100), /unavailable/);

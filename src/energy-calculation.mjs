@@ -48,7 +48,7 @@ export function calculateEnergyOutcomes(input, signal) {
   return runEnergyWorker({ kind: "outcomes", input }, signal);
 }
 
-/** @param {'outage'|'load'|'schedule'|'away'|'normal-demand'|'insights'|'publication'} action @param {object} input @param {AbortSignal} [signal] @returns {Promise<object>} */
+/** @param {'outage'|'utility-preparation'|'load'|'schedule'|'away'|'normal-demand'|'insights'|'publication'} action @param {object} input @param {AbortSignal} [signal] @returns {Promise<object>} */
 export function calculateEnergyTool(action, input, signal) {
   return runEnergyWorker({ kind: "experience", action, input }, signal);
 }

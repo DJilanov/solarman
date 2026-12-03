@@ -101,6 +101,8 @@ test("account security errors and event labels have English and Bulgarian transl
     "energy-experience.mjs",
     "energy-insights.mjs",
     "energy-outage-watch.mjs",
+    "energy-utility-settings.mjs",
+    "energy-utility-preparation.mjs",
   ]
     .map((file) =>
       readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"),
