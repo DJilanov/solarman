@@ -2024,7 +2024,7 @@ test("a failed clock check preserves its original evidence through cleanup and l
   }
 });
 
-test("provider connection recovery requires a successful reading and leaves control paused", async () => {
+test("provider connection recovery verifies native settings and leaves control paused", async () => {
   const { runtime, calls } = await armedFixture();
   const { SolarmanTransportError } = await import("../../src/solarman.mjs");
   try {
@@ -2036,18 +2036,20 @@ test("provider connection recovery requires a successful reading and leaves cont
     assert.equal(runtime.paused, true);
     assert.equal(runtime.status().connectionRecovered, false);
     const ticks = calls.filter((call) => call === "tick").length;
+    const writes = calls.filter((call) => call === "disable").length;
     runtime.client.api = async (path) =>
       path === "/account/v1.0/balance"
         ? { total: 200000 }
         : providerPayload({ device: runtime.device });
     await runtime.evaluate();
-    assert.equal(runtime.status().connectionRecovered, true);
-    assert.equal(
-      runtime.status().error,
-      "SOLARMAN HTTP request failed or timed out",
-    );
+    assert.equal(runtime.status().connectionRecovered, false);
+    assert.equal(runtime.status().error, null);
     assert.equal(runtime.paused, true);
-    assert.equal(runtime.status().control.canStart, false);
+    assert.equal(runtime.manualTopup, false);
+    assert.equal(runtime.profileVerified, true);
+    assert.equal((await runtime.health.initialize()).control_fault, false);
+    assert.equal(calls.filter((call) => call === "disable").length, writes);
+    assert.ok(runtime.events.some(event => event.event === "provider_recovery_native_inspection"));
     assert.equal(calls.filter((call) => call === "tick").length, ticks);
   } finally {
     await runtime.close();
@@ -2073,11 +2075,11 @@ test("online recovery distinguishes retained provider faults without clearing co
         ? { total: 200000 }
         : providerPayload({ device: runtime.device });
       await runtime.evaluate();
-      assert.equal(runtime.status().connectionRecovered, true);
-      assert.equal(runtime.status().error, message);
+      assert.equal(runtime.status().connectionRecovered, false);
+      assert.equal(runtime.status().error, null);
       assert.equal(runtime.paused, true);
-      assert.equal(runtime.status().control.canStart, false);
-      assert.equal((await runtime.health.initialize()).control_fault, true);
+      assert.equal(runtime.manualTopup, false);
+      assert.equal((await runtime.health.initialize()).control_fault, false);
       assert.equal(calls.filter((call) => call === "tick").length, ticks);
       runtime.profileError = "A previous control check failed. Refresh native diagnostics before resuming.";
       assert.equal(runtime.status().connectionRecovered, true);
@@ -2090,6 +2092,61 @@ test("online recovery distinguishes retained provider faults without clearing co
       await runtime.close();
     }
   }
+});
+
+test("persisted provider faults recover through native inspection while unknown failure episodes require review", async () => {
+  for (const unknown of [false, true]) {
+    const { runtime, calls } = await armedFixture();
+    try {
+      runtime.client.api = async () => providerPayload({ device: runtime.device, state: 2 });
+      await runtime.evaluate();
+      if (unknown) await pool.query(
+        "UPDATE command_executions SET message='Unexpected register values' WHERE tenant_id=$1 AND status='failed'",
+        [runtime.tenantId],
+      );
+      runtime.profileError = "A previous control check failed. Refresh native diagnostics before resuming.";
+      runtime.client.api = async () => providerPayload({ device: runtime.device });
+      const ticks = calls.filter(call => call === "tick").length;
+      await runtime.evaluate();
+      assert.equal(runtime.profileVerified, !unknown);
+      assert.equal((await runtime.health.initialize()).control_fault, unknown);
+      assert.equal(runtime.paused, true);
+      assert.equal(runtime.manualTopup, false);
+      assert.equal(calls.filter(call => call === "tick").length, ticks);
+    } finally { await runtime.close(); }
+  }
+});
+
+test("failed provider recovery inspections back off and native policy mismatches remain blocked", async () => {
+  const { runtime, snapshot, calls } = await armedFixture();
+  const { SolarmanTransportError } = await import("../../src/solarman.mjs");
+  let inspections = 0;
+  try {
+    runtime.client.api = async () => providerPayload({ device: runtime.device, state: 2 });
+    await runtime.evaluate();
+    runtime.client.api = async () => providerPayload({ device: runtime.device });
+    runtime.inspector.snapshot = async () => { inspections++; throw new SolarmanTransportError(); };
+    await runtime.evaluate();
+    assert.equal(inspections, 1);
+    assert.equal((await runtime.health.initialize()).control_fault, true);
+    await runtime.evaluate();
+    assert.equal(inspections, 1);
+    runtime.providerRecoveryAt -= runtime.supervision.options.auditMs;
+    runtime.inspector.snapshot = async () => { inspections++; return { ...snapshot, acTargetRaw: 600 }; };
+    await runtime.evaluate();
+    assert.equal(inspections, 2);
+    assert.equal(runtime.profileVerified, false);
+    assert.match(runtime.profileError, /settings differ/);
+    assert.equal((await runtime.health.initialize()).control_fault, true);
+    runtime.providerRecoveryAt -= runtime.supervision.options.auditMs;
+    runtime.inspector.snapshot = async () => { inspections++; return { ...snapshot }; };
+    const ticks = calls.filter(call => call === "tick").length;
+    await runtime.evaluate();
+    assert.equal(inspections, 2);
+    assert.equal((await runtime.health.initialize()).control_fault, true);
+    assert.equal(runtime.paused, true);
+    assert.equal(calls.filter(call => call === "tick").length, ticks);
+  } finally { await runtime.close(); }
 });
 
 test("a mixed provider timestamp gets one coherent recheck before control continues", async () => {
@@ -8284,7 +8341,7 @@ test("a reported alarm escalates a pending connection group immediately and clea
     for (let i = 0; i < 3; i++) await f.service.runOnce();
     assert.equal(f.pushed.length, 3);
     const alarm = f.pushed.find(job => job.payload.renotify).payload;
-    assert.equal(alarm.title, "Инверторът е офлайн или подава аларма");
+    assert.equal(alarm.title, "SOLARMAN съобщава за аларма на инвертора");
     assert.equal(alarm.silent, false);
     assert.ok(f.pushed.some(job => job.payload.title === "Изключването на зареждането по график не е потвърдено"));
     const cancelled = (await pool.query("SELECT last_code FROM notification_outbox WHERE tenant_id=$1 AND kind='opened' AND state='cancelled'", [f.target.tenant])).rows;

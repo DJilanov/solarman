@@ -34,6 +34,16 @@ import {
   providerFirmware,
 } from "./telemetry.mjs";
 
+const PROVIDER_FAILURES = [
+  "SOLARMAN HTTP request failed or timed out",
+  "The provider has not supplied fresh device readings",
+  "The inverter is offline or reporting an alarm",
+  "SOLARMAN reports an inverter alarm",
+  "SOLARMAN reports the inverter offline",
+];
+const PREVIOUS_CONTROL_FAILURE =
+  "A previous control check failed. Refresh native diagnostics before resuming.";
+
 export class TenantRuntime {
   /** @param {object} hub @param {string} tenantId @param {object | null} account */
   constructor(hub, tenantId, account) {
@@ -58,6 +68,7 @@ export class TenantRuntime {
     this.events = [];
     this.lastSuccessAt = null;
     this.lastError = null;
+    this.providerRecoveryAt = null;
     this.paused = true;
     this.lifecycle = "active";
     this.manualTopup = false;
@@ -274,8 +285,7 @@ export class TenantRuntime {
       const health = await this.health.initialize();
       if (health?.control_fault) {
         this.profileVerified = false;
-        this.profileError =
-          "A previous control check failed. Refresh native diagnostics before resuming.";
+        this.profileError = PREVIOUS_CONTROL_FAILURE;
         this.paused = true;
         this.manualTopup = false;
         this.topupExpiresAt = null;
@@ -411,6 +421,55 @@ export class TenantRuntime {
     return result;
   }
 
+  /** @param {number} [now] @returns {boolean} */
+  providerConnectionRecovered(now = Date.now()) {
+    const uploaded = Date.parse(this.telemetry?.collectedAt ?? "");
+    return Boolean(
+      !this.lastError &&
+      (PROVIDER_FAILURES.includes(this.profileError) ||
+        this.profileError === PREVIOUS_CONTROL_FAILURE) &&
+      this.telemetry?.deviceState === 1 &&
+      uploaded <= now + 30_000 &&
+      now - uploaded <= TELEMETRY_MAX_AGE_MS,
+    );
+  }
+
+  /** @returns {Promise<boolean>} */
+  async providerRecoveryInspectionDue() {
+    if (
+      !this.providerConnectionRecovered() ||
+      !this.paused ||
+      this.manualTopup ||
+      this.recoveryTesting ||
+      this.lifecycle !== "active" ||
+      !this.controlEnabled ||
+      !this.writesEnabled ||
+      !this.verifiedDevice() ||
+      !this.commissioningPermitted("approved") ||
+      !matchingControlFirmware(this.verification?.firmware, this.firmware) ||
+      this.cleanupRequired ||
+      this.journal.pending ||
+      this.outage.active ||
+      (this.providerRecoveryAt !== null &&
+        Date.now() - this.providerRecoveryAt < this.supervision.options.auditMs)
+    )
+      return false;
+    // Persisted faults are eligible only when their entire audited episode contains provider failures.
+    const result = await this.q(
+      `SELECT EXISTS(SELECT 1 FROM device_health h
+       WHERE h.tenant_id=$1 AND h.account_id=$2 AND h.device=$3 AND h.control_fault
+       AND EXISTS(SELECT 1 FROM command_executions c
+         WHERE c.tenant_id=$1 AND c.account_id=$2 AND c.device=$3 AND c.status='failed'
+         AND c.completed_at>=h.control_fault_at)
+       AND NOT EXISTS(SELECT 1 FROM command_executions c
+         WHERE c.tenant_id=$1 AND c.account_id=$2 AND c.device=$3 AND c.status='failed'
+         AND c.completed_at>=h.control_fault_at
+         AND (c.message IS NULL OR NOT(c.message=ANY($4::text[]))))) AS eligible`,
+      [this.account.id, this.device, PROVIDER_FAILURES],
+    );
+    return result.rows[0].eligible === true;
+  }
+
   status() {
     const now = Date.now();
     const readiness = this.readiness(now);
@@ -462,20 +521,7 @@ export class TenantRuntime {
       topupExpiresAt: this.topupExpiresAt,
       lastSuccessAt: this.lastSuccessAt,
       telemetry: this.telemetry,
-      connectionRecovered: Boolean(
-        !this.lastError &&
-        [
-          "SOLARMAN HTTP request failed or timed out",
-          "The provider has not supplied fresh device readings",
-          "The inverter is offline or reporting an alarm",
-          "SOLARMAN reports an inverter alarm",
-          "SOLARMAN reports the inverter offline",
-          "A previous control check failed. Refresh native diagnostics before resuming.",
-        ].includes(this.profileError) &&
-        this.telemetry?.deviceState === 1 &&
-        now - Date.parse(this.telemetry.collectedAt) <= TELEMETRY_MAX_AGE_MS &&
-        Date.parse(this.telemetry.collectedAt) <= now + 30_000,
-      ),
+      connectionRecovered: this.providerConnectionRecovered(now),
       error: this.lastError || this.profileError,
       setupError: this.setupError,
       pollSeconds: this.pollMs / 1000,
@@ -1145,8 +1191,15 @@ export class TenantRuntime {
     if (
       this.account.profile === "monitor-only" ||
       (!inspectOnly && !this.usesControlCycle())
-    )
-      return this.collectProvider();
+    ) {
+      const result = await this.collectProvider();
+      if (!inspectOnly && (await this.providerRecoveryInspectionDue())) {
+        this.providerRecoveryAt = Date.now();
+        this.events.push({ event: "provider_recovery_native_inspection" });
+        return this.collectReadings(true);
+      }
+      return result;
+    }
     if (!inspectOnly) {
       const { reading, mapped } = await this.readControlProvider();
       if (mapped.verificationInvalidated)
