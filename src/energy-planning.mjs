@@ -1191,8 +1191,8 @@ export class EnergyPlanning {
       }
       const window = energyNightWindows(settings.profile, Date.now())[0];
       const already = await this.pool.query(
-        "SELECT 1 FROM energy_plans WHERE tenant_id=$1 AND starts_at=$2 AND approved_by IS NOT NULL LIMIT 1",
-        [settings.tenant_id, new Date(window.start + (settings.profile.planning.nightBufferMinutes ?? 0) * 60000)],
+        "SELECT 1 FROM energy_plans WHERE tenant_id=$1 AND starts_at=$2 AND settings_revision=$3 AND profile_hash=$4 AND approved_by IS NOT NULL LIMIT 1",
+        [settings.tenant_id, new Date(window.start + (settings.profile.planning.nightBufferMinutes ?? 0) * 60000), settings.revision, energyProfileHash(settings.profile)],
       );
       if (
         already.rowCount ||

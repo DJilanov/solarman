@@ -235,6 +235,26 @@ export function registerEnergyIntegration({
     };
   }
 
+  test("an approved plan from previous settings does not suppress a newly approved night policy", async () => {
+    const f = await dueFixture(60, true);
+    f.hub.runtimes.set(f.target.tenant, f.runtime);
+    try {
+      const previous = await f.plan();
+      await f.pool.query("UPDATE energy_plans SET state='cancelled',code='settings-changed' WHERE id=$1", [previous.id]);
+      await f.pool.query("UPDATE energy_settings SET revision=revision+1,attempted_at=null WHERE tenant_id=$1", [f.target.tenant]);
+      await f.hub.energy.tick(); await f.hub.energy.pending.get(f.target.tenant);
+      const replacement = (await f.pool.query("SELECT * FROM energy_plans WHERE tenant_id=$1 AND state='scheduled'", [f.target.tenant])).rows[0];
+      assert.ok(replacement, 'The newly approved settings must schedule a replacement');
+      assert.notEqual(replacement.id, previous.id);
+      assert.equal(new Date(replacement.starts_at).getTime(), new Date(previous.starts_at).getTime());
+      assert.equal(BigInt(replacement.settings_revision), BigInt(previous.settings_revision) + 1n);
+      assert.equal(new Date(replacement.ends_at).getTime(), replacement.prediction.night.end);
+      const count = (await f.pool.query('SELECT count(*)::int AS n FROM energy_plans WHERE tenant_id=$1', [f.target.tenant])).rows[0].n;
+      await f.hub.energy.tick(); await f.hub.energy.pending.get(f.target.tenant);
+      assert.equal((await f.pool.query('SELECT count(*)::int AS n FROM energy_plans WHERE tenant_id=$1', [f.target.tenant])).rows[0].n, count);
+    } finally { await f.dispose(); f.hub.runtimes.delete(f.target.tenant); }
+  });
+
   test("an explicit night release reaches the tariff end and restores normal battery use through the native journal", async () => {
     const f = await dueFixture(60, true);
     try {
