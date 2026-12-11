@@ -2726,5 +2726,10 @@
   "ERM Zapad · battery preparation": "ЕРМ Запад · подготовка на батерията",
   "Watch your customer number and prepare a battery reserve before published outages.": "Следете по клиентски номер и подгответе резерв в батерията преди планирани прекъсвания.",
   "Automatic outage preparation is active. A manual change here pauses future automatic preparations.": "Автоматичната подготовка за прекъсване е активна. Ръчна промяна тук спира бъдещите автоматични подготовки.",
-  "Waiting for fresh stable grid readings before returning to normal. Your reserve remains held.": "Изчакват се актуални отчитания за стабилна мрежа преди връщане към нормален режим. Резервът остава запазен."
+  "Waiting for fresh stable grid readings before returning to normal. Your reserve remains held.": "Изчакват се актуални отчитания за стабилна мрежа преди връщане към нормален режим. Резервът остава запазен.",
+  "Return to normal battery use at · optional": "Връщане към нормално използване на батерията в · по избор",
+  "Uses the installation timezone. This time replaces the end buffer; the start buffer still applies. Leave empty to use both buffers.": "Използва часовата зона на инсталацията. Този час заменя крайния буфер; началният остава в сила. Оставете празно за двата буфера.",
+  "Choose a return-to-normal time in 15-minute steps": "Изберете час за връщане към нормален режим през 15 минути",
+  "The return-to-normal time must fall inside every cheap period after the start buffer": "Часът за нормален режим трябва да е във всеки евтин период след началния буфер",
+  "The return-to-normal time does not exist in this night tariff window": "Часът за нормален режим не съществува в този период с нощна тарифа"
 }

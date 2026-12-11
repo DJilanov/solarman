@@ -415,6 +415,19 @@ export function EnergySettings({
               })
             }
           />
+          <label className="energy-field">
+            <span>{tr("Return to normal battery use at · optional")}</span>
+            <input
+              type="time"
+              step={900}
+              value={profile.planning.nightReleaseMinute === undefined ? "" : timeValue(profile.planning.nightReleaseMinute)}
+              onChange={(event) => edit((next) => {
+                if (event.target.value === "") delete next.planning.nightReleaseMinute;
+                else next.planning.nightReleaseMinute = parseTime(event.target.value);
+              })}
+            />
+          </label>
+          <p className="fine-print">{tr("Uses the installation timezone. This time replaces the end buffer; the start buffer still applies. Leave empty to use both buffers.")}</p>
           <NumberField
             label="Battery wear allowance / delivered kWh"
             optional

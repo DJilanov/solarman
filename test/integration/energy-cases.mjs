@@ -176,7 +176,7 @@ export function registerEnergyIntegration({
     };
   }
 
-  async function dueFixture(buffer = 0) {
+  async function dueFixture(buffer = 0, releaseAtEnd = false) {
     const f = await fixture();
     await f.approve();
     const profile = energyProfile();
@@ -198,6 +198,7 @@ export function registerEnergyIntegration({
         endMinute: (start + 480) % 1440,
       },
     ];
+    if (releaseAtEnd) profile.planning.nightReleaseMinute = profile.tariff.windows[0].endMinute;
     const before = await f.state();
     assert.equal(
       (await f.call("settings", { revision: before.revision, profile })).status,
@@ -233,6 +234,25 @@ export function registerEnergyIntegration({
       },
     };
   }
+
+  test("an explicit night release reaches the tariff end and restores normal battery use through the native journal", async () => {
+    const f = await dueFixture(60, true);
+    try {
+      const normal = new Map(f.device.holding), plan = await f.plan();
+      assert.equal(new Date(plan.ends_at).getTime(), plan.prediction.night.end);
+      await f.hub.energy.begin(f.runtime, f.settings, plan);
+      await f.runtime.work.idle(); await f.runtime.outage.load();
+      assert.equal(f.runtime.outage.row.state, "active");
+      assert.equal(new Date(f.runtime.outage.row.ends_at).getTime(), plan.prediction.night.end);
+      assert.deepEqual(f.runtime.outage.row.planned_windows, nightNativeWindows(plan.prediction, f.settings.profile.timezone));
+      await f.pool.query("UPDATE outage_preparations SET ends_at=clock_timestamp()-interval '1 second' WHERE id=$1", [f.runtime.outage.row.id]);
+      await f.hub.energy.releaseDue(); await Promise.allSettled([...f.hub.energy.releasing.values()]);
+      await f.runtime.work.idle(); await f.runtime.outage.load();
+      assert.equal(f.runtime.outage.row.state, "restored");
+      assert.equal(f.runtime.outage.row.proof.restoreWritesVerified, true);
+      for (const [address, value] of normal) assert.equal(f.device.holding.get(address), value, `holding ${address}`);
+    } finally { await f.dispose(); }
+  });
 
   test("night start retries a temporary connection failure with durable backoff and fresh paused diagnostics", async () => {
     const f = await dueFixture();

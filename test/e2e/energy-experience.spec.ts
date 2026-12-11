@@ -3,6 +3,35 @@ import { readFileSync } from "node:fs";
 import { localDateTimeInput, localDateTimeInstant } from "../../web/local-date-time";
 import type { EnergyToolsData, OutageEstimate } from "../../web/energy-tools-types";
 import type { OutageData } from "../../web/types";
+import { energyDashboardFixture } from "./energy.fixture";
+import type { EnergyProfile } from "../../web/energy-types";
+
+test("night settings save an explicit Sofia release time independently of the start buffer", async ({ page }) => {
+  await signIn(page);
+  const data = energyDashboardFixture();
+  data.profile.planning.nightBufferMinutes = 60;
+  await page.route("**/api/energy", route => route.fulfill({ json: data }));
+  await page.route("**/api/energy/settings", async route => {
+    const body = route.request().postDataJSON() as { profile: EnergyProfile };
+    expect(body.profile.planning.nightReleaseMinute).toBe(360);
+    expect(body.profile.planning.nightBufferMinutes).toBe(60);
+    expect(body.profile.tariff.windows).toEqual(data.profile.tariff.windows);
+    data.profile = body.profile; data.revision = "3";
+    await route.fulfill({ status: 202, json: { accepted: true } });
+  });
+  await page.goto("/controls/night-savings");
+  await page.getByText("Edit installation and assumptions", { exact: true }).click();
+  await page.getByLabel("Return to normal battery use at · optional", { exact: true }).fill("06:00");
+  await page.getByRole("button", { name: "Save installation settings", exact: true }).click();
+  await expect(page.getByText("Energy settings saved. Refresh the forecast to calculate a new recommendation.", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByText("Edit installation and assumptions", { exact: true }).click();
+  await expect(page.getByLabel("Return to normal battery use at · optional", { exact: true })).toHaveValue("06:00");
+  await page.locator(".language-switch select").selectOption("bg");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByLabel("Връщане към нормално използване на батерията в · по избор", { exact: true })).toHaveValue("06:00");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
 
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");

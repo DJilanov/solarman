@@ -30,6 +30,7 @@ export interface EnergyProfile {
   planning: {
     maximumSoc: number;
     nightBufferMinutes?: number;
+    nightReleaseMinute?: number;
     solarMargin: number;
     loadMargin: number;
     fallbackDailyKwh: number | null;

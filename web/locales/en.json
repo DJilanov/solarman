@@ -2726,5 +2726,10 @@
   "ERM Zapad · battery preparation": "ERM Zapad · battery preparation",
   "Watch your customer number and prepare a battery reserve before published outages.": "Watch your customer number and prepare a battery reserve before published outages.",
   "Automatic outage preparation is active. A manual change here pauses future automatic preparations.": "Automatic outage preparation is active. A manual change here pauses future automatic preparations.",
-  "Waiting for fresh stable grid readings before returning to normal. Your reserve remains held.": "Waiting for fresh stable grid readings before returning to normal. Your reserve remains held."
+  "Waiting for fresh stable grid readings before returning to normal. Your reserve remains held.": "Waiting for fresh stable grid readings before returning to normal. Your reserve remains held.",
+  "Return to normal battery use at · optional": "Return to normal battery use at · optional",
+  "Uses the installation timezone. This time replaces the end buffer; the start buffer still applies. Leave empty to use both buffers.": "Uses the installation timezone. This time replaces the end buffer; the start buffer still applies. Leave empty to use both buffers.",
+  "Choose a return-to-normal time in 15-minute steps": "Choose a return-to-normal time in 15-minute steps",
+  "The return-to-normal time must fall inside every cheap period after the start buffer": "The return-to-normal time must fall inside every cheap period after the start buffer",
+  "The return-to-normal time does not exist in this night tariff window": "The return-to-normal time does not exist in this night tariff window"
 }

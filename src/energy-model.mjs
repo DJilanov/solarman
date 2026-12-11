@@ -1,5 +1,6 @@
 import {
   energyIntervals,
+  energyLocalTime,
   energyNightWindows,
   energyTariff,
 } from "./energy-time.mjs";
@@ -12,6 +13,16 @@ import {
 export const NIGHT_RELEASE_MARGIN_MS = 5 * 60000;
 // This installed profile stayed idle at 53% and restarted after charging to 56%.
 const DISCHARGE_RESTART_MARGIN_SOC = 6;
+
+/** @param {object} profile @param {{start:number,end:number}} night @returns {number} */
+function nightReleaseAt(profile, night) {
+  const minute = profile.planning.nightReleaseMinute;
+  if (minute === undefined)
+    return night.end - Math.max(NIGHT_RELEASE_MARGIN_MS, (profile.planning.nightBufferMinutes ?? 0) * 60000);
+  const release = energyIntervals(night.start, night.end).find(slot => energyLocalTime(slot.end, profile.timezone).minute === minute)?.end;
+  if (release === undefined) throw new Error("The return-to-normal time does not exist in this night tariff window");
+  return release;
+}
 
 /** @param {object} profile @param {object[]} solar @param {object[]} demand @param {{from:number,to:number,soc:number,initialDischarging?:boolean,night?:{start:number,end:number},chargeStart?:number,targetSoc?:number,scenario?:'expected'|'conservative',includeTimeline?:boolean}} options @returns {object} */
 export function simulateEnergyPlan(
@@ -59,7 +70,7 @@ export function simulateEnergyPlan(
   const buffer = (profile.planning.nightBufferMinutes ?? 0) * 60000;
   const holdStart = night ? night.start + buffer : null;
   const releaseAt = night
-      ? night.end - Math.max(NIGHT_RELEASE_MARGIN_MS, buffer)
+      ? nightReleaseAt(profile, night)
       : null,
     timeline = [];
   let solarIndex = 0,
@@ -236,10 +247,7 @@ export function chooseEnergyPlan({
       night.start + (profile.planning.nightBufferMinutes ?? 0) * 60000,
       now,
     ),
-    releaseAt = night.end - Math.max(
-      NIGHT_RELEASE_MARGIN_MS,
-      (profile.planning.nightBufferMinutes ?? 0) * 60000,
-    );
+    releaseAt = nightReleaseAt(profile, night);
   const baseline = simulateEnergyPlan(profile, solar, demand, {
     from,
     to,
@@ -399,7 +407,7 @@ export function chooseEnergyPlan({
     assumptions: {
       chargingPowerFactor: 0.9,
       conservativeWeight: 0.35,
-      releaseMarginMinutes: Math.max(5, profile.planning.nightBufferMinutes ?? 0),
+      releaseMarginMinutes: (night.end - releaseAt) / 60000,
       savingsIncludeWear: profile.tariff.cyclingCost !== null,
       dischargeRestartMarginSoc: DISCHARGE_RESTART_MARGIN_SOC,
       initialDischarging,

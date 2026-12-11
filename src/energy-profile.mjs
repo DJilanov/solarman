@@ -253,6 +253,7 @@ export function validateEnergyProfile(input) {
   keys(planning, [
     "maximumSoc",
     "nightBufferMinutes",
+    "nightReleaseMinute",
     "solarMargin",
     "loadMargin",
     "fallbackDailyKwh",
@@ -269,6 +270,17 @@ export function validateEnergyProfile(input) {
     throw new Error(
       "Choose a night charging buffer from 0 to 120 minutes in 15-minute steps",
     );
+  if (planning.nightReleaseMinute !== undefined) {
+    const minute = planning.nightReleaseMinute;
+    if (!Number.isInteger(minute) || minute < 0 || minute > 1439 || minute % 15 !== 0)
+      throw new Error("Choose a return-to-normal time in 15-minute steps");
+    for (const window of tariff.windows) {
+      const duration = (window.endMinute - window.startMinute + 1440) % 1440;
+      const offset = (minute - window.startMinute + 1440) % 1440;
+      if (offset <= (planning.nightBufferMinutes ?? 0) || offset > duration)
+        throw new Error("The return-to-normal time must fall inside every cheap period after the start buffer");
+    }
+  }
   number(
     planning.maximumSoc,
     battery.reserveSoc,

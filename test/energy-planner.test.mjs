@@ -398,6 +398,41 @@ test("night clock tolerance is bounded by both tariff buffers, freshness and a o
   );
 });
 
+test("an explicit 06:00 release preserves the start buffer and resumes battery use in winter and summer", () => {
+  for (const [at, start, end] of [
+    ["2026-12-11T18:00Z", "2026-12-11T21:00Z", "2026-12-12T04:00Z"],
+    ["2026-06-11T18:00Z", "2026-06-11T21:00Z", "2026-06-12T03:00Z"],
+  ]) {
+    const value = profile(), now = Date.parse(at);
+    value.planning.nightBufferMinutes = 60;
+    value.planning.nightReleaseMinute = 360;
+    const plan = chooseEnergyPlan({ profile: value, ...forecasts(now), soc: 50, now, targetOverride: 100 });
+    assert.equal(plan.chargeStart, Date.parse(start));
+    assert.equal(plan.chargeEnd, Date.parse(end));
+    assert.equal(energyLocalTime(plan.chargeEnd, value.timezone).minute, 360);
+    assert.ok(plan.selected.timeline.some(slot => slot.start >= plan.chargeEnd && slot.batteryDischargeKwh > 0));
+    assert.ok(plan.selected.timeline.filter(slot => slot.gridChargeKwh > 0).every(slot => slot.end <= plan.chargeEnd));
+    assert.equal(plan.maximumChargeKw, 2);
+  }
+});
+
+test("explicit release times reject invalid values and times outside the cheap period or before the buffered start", () => {
+  const value = profile(); value.planning.nightBufferMinutes = 60;
+  for (const invalid of [-1, 1, 1440, null, "06:00", 420, 1320, 1380]) {
+    value.planning.nightReleaseMinute = invalid;
+    assert.throws(() => validateEnergyProfile(value));
+  }
+});
+
+test("an explicit release fails closed for a missing clock-change time and uses the first repeated time", () => {
+  const value = profile(); value.planning.nightBufferMinutes = 60; value.planning.nightReleaseMinute = 180;
+  const spring = Date.parse("2026-03-28T18:00Z");
+  assert.throws(() => chooseEnergyPlan({ profile: value, ...forecasts(spring), soc: 50, now: spring }), /does not exist/);
+  const autumn = Date.parse("2026-10-24T18:00Z");
+  const plan = chooseEnergyPlan({ profile: value, ...forecasts(autumn), soc: 50, now: autumn });
+  assert.equal(plan.night.releaseAt, Date.parse("2026-10-25T00:00Z"));
+});
+
 test("the night planner finds a feasible cheaper target for a dark day and returns to daytime discharge", () => {
   const value = profile(),
     now = Date.parse("2026-11-02T18:00Z"),
