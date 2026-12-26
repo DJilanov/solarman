@@ -412,6 +412,7 @@ export class SolarmanClient {
         "/station/v1.0/list",
         "/station/v1.0/device",
         "/device/v1.0/currentData",
+        "/device/v1.0/alertList",
         "/account/v1.0/balance",
       ].includes(path)
     ) {

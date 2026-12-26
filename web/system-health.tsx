@@ -80,6 +80,9 @@ export default function SystemHealthPage(): ReactNode {
         <ArrowLeft size={15} />
         {tr("Back to settings")}
       </Link>
+      <Link className="button secondary command-back" to="/errors">
+        {tr("Browse all errors and history")}
+      </Link>
       {(error || actionError) && (
         <Notice tone="danger">{error || actionError}</Notice>
       )}

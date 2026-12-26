@@ -47,6 +47,7 @@ test("every literal translation used by the interface exists in both catalogues"
     "charge-target.tsx",
     "automations.tsx",
     "history-navigation.tsx",
+    "error-history.tsx",
     "components.tsx",
     "pages.tsx",
     "charts.tsx",

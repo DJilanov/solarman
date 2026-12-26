@@ -63,6 +63,7 @@ const NightSavingsPage = lazy(() => import("./night-savings"));
 const EnergyToolsPage = lazy(() => import("./energy-tools"));
 const OutagePreparationPage = lazy(() => import("./outage-preparation"));
 const SystemHealthPage = lazy(() => import("./system-health"));
+const ErrorHistoryPage = lazy(() => import("./error-history"));
 const PolicyObservationsPage = lazy(() => import("./policy-observations"));
 const CommissioningPage = lazy(() => import("./commissioning"));
 const NotificationsPage = lazy(() => import("./notifications"));
@@ -614,7 +615,8 @@ function Dashboard({
       ? location.pathname === "/dashboard"
       : to === "/analytics"
         ? location.pathname.startsWith("/analytics") ||
-          location.pathname.startsWith("/activity")
+          location.pathname.startsWith("/activity") ||
+          location.pathname === "/errors"
         : location.pathname === to || location.pathname.startsWith(`${to}/`);
   const section =
     location.pathname === "/workspaces"
@@ -737,7 +739,8 @@ function Dashboard({
           <main className="main-content">
             <WorkspaceLifecycleNotice />
             {(location.pathname.startsWith("/analytics") ||
-              location.pathname.startsWith("/activity")) && (
+              location.pathname.startsWith("/activity") ||
+              location.pathname === "/errors") && (
               <HistoryNavigation />
             )}
             <Routes>
@@ -771,6 +774,14 @@ function Dashboard({
                 }
               />
               <Route path="/activity" element={<ActivityPage />} />
+              <Route
+                path="/errors"
+                element={
+                  <Suspense fallback={<Loading />}>
+                    <ErrorHistoryPage />
+                  </Suspense>
+                }
+              />
               <Route
                 path="/activity/writes"
                 element={

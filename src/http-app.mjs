@@ -23,6 +23,11 @@ import { summarize, localDay, dayStart, addDays } from "./analytics.mjs";
 import { historyEvidence, writeHistory } from "./command-history.mjs";
 import { readBackupStatus } from "./backup-status.mjs";
 import {
+  errorHistory,
+  errorHistoryOptions,
+  ProviderErrorHistory,
+} from "./error-history.mjs";
+import {
   AccountSecurity,
   SecurityError,
   browserDescription,
@@ -104,6 +109,7 @@ export function createApp({ pool, hub, config }) {
   const invitations = new Invitations(pool);
   const lifecycle = new TenantLifecycle(pool);
   const workspaceData = new WorkspaceData(pool);
+  const providerErrors = new ProviderErrorHistory(pool);
   const offboarding =
     hub.offboarding ??
     new WorkspaceOffboarding(pool, hub, {
@@ -304,7 +310,7 @@ export function createApp({ pool, hub, config }) {
         const publicPage = publicPaths.has(relative);
         const privatePage =
           !extension &&
-          /^\/(?:login|dashboard|activate|recover|workspaces|analytics|activity|controls|settings)(?:\/|$)/.test(
+          /^\/(?:login|dashboard|activate|recover|workspaces|analytics|activity|errors|controls|settings)(?:\/|$)/.test(
             relative,
           );
         const mime = {
@@ -949,6 +955,30 @@ export function createApp({ pool, hub, config }) {
           "cache-control": "no-store",
         });
         response.end([header, ...lines].join("\n"));
+        return;
+      }
+      if (pathname === "/api/error-history" && request.method === "GET") {
+        const history = await errorHistory(
+          pool,
+          session.tenant_id,
+          errorHistoryOptions(url.searchParams),
+        );
+        json(response, 200, {
+          ...history,
+          monitor: hub.operations.status(),
+          provider: providerErrors.status(runtime),
+          ...(session.platform_admin
+            ? {
+                backup: await readBackupStatus(config.backupStatusFile),
+                erasure: await offboarding.serviceStatus(),
+              }
+            : {}),
+        });
+        return;
+      }
+      if (pathname === "/api/error-history/provider" && request.method === "POST") {
+        await bodyJson(request);
+        json(response, 200, await providerErrors.refresh(runtime));
         return;
       }
       if (pathname === "/api/operations" && request.method === "GET") {

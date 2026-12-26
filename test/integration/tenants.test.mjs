@@ -1,4 +1,5 @@
 import { registerEnergyIntegration } from "./energy-cases.mjs";
+import { registerErrorHistoryIntegration } from "./error-history-cases.mjs";
 import serviceIdentity from "../../src/service-identity.json" with { type: "json" };
 import { registerPasskeyIntegration } from "./passkey-cases.mjs";
 import test, { before, after } from "node:test";
@@ -10609,3 +10610,4 @@ test('an abandoned outage operation is recovered after database access returns w
 
 registerEnergyIntegration({getPool:()=>pool,getHub:()=>hub,outageFixture,fetchApi,password,getBeta:()=>beta});
 registerPasskeyIntegration({ getPool: () => pool });
+registerErrorHistoryIntegration({ getPool: () => pool, getHub: () => hub, getAlpha: () => alpha, getBeta: () => beta, getIds: () => ids, fetchApi, controlFixture });

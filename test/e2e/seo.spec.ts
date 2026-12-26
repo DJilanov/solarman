@@ -132,6 +132,7 @@ test("crawling endpoints expose only canonical public URLs and private pages sta
   for (const path of [
     "/login",
     "/dashboard",
+    "/errors",
     "/controls/outage",
     "/settings/security",
     "/activate",

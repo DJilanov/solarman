@@ -39,6 +39,14 @@ async function fixture(t, handleCommand) {
         response.end(JSON.stringify({ success: true, total: 1000 }));
         return;
       }
+      if (request.url === "/device/v1.0/alertList?language=en") {
+        assert.equal(body.deviceSn, "TEST-INVERTER");
+        assert.equal(request.headers.authorization, `bearer token-${tokens}`);
+        response.end(
+          JSON.stringify({ success: true, deviceSn: body.deviceSn, total: 0, alertList: [] }),
+        );
+        return;
+      }
       assert.equal(request.url, "/device/v1.0/customControl?language=en");
       assert.equal(body.deviceSN, "TEST-INVERTER");
       assert.equal(request.headers.authorization, `bearer token-${tokens}`);
@@ -491,6 +499,23 @@ test("the documented balance endpoint uses its distinct bounded probe allowance"
   assert.deepEqual(purposes, [
     { kind: "token", purpose: "balance" },
     { kind: "read", purpose: "balance" },
+  ]);
+});
+
+test("the documented alarm list uses routine read accounting without submitting a device command", async (t) => {
+  const { client, requests } = await fixture(t),
+    purposes = [];
+  client.onRequest = async (kind, purpose) => {
+    purposes.push({ kind, purpose });
+  };
+  const result = await client.api("/device/v1.0/alertList", {
+    deviceSn: "TEST-INVERTER", startTimestamp: 1, endTimestamp: 2, page: 1, size: 100,
+  });
+  assert.equal(result.total, 0);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(purposes, [
+    { kind: "token", purpose: "routine" },
+    { kind: "read", purpose: "routine" },
   ]);
 });
 

@@ -7,6 +7,7 @@ export function HistoryNavigation(): ReactNode {
     <nav className="history-navigation" aria-label={tr("History sections")}>
       <NavLink to="/analytics">{tr("Energy history")}</NavLink>
       <NavLink to="/activity">{tr("Actions and events")}</NavLink>
+      <NavLink to="/errors">{tr("Errors")}</NavLink>
     </nav>
   );
 }
