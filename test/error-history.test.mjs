@@ -177,3 +177,45 @@ test("provider alarm history bounds pagination to two reads and labels incomplet
   assert.equal(result.total, 250);
   assert.equal(result.limited, true);
 });
+
+test("duplicate provider fault codes retain their newest trigger regardless of response order", async () => {
+  const account = {
+    id: "account-a",
+    device_sn: "device-a",
+    updated_at: new Date(),
+  };
+  const history = new ProviderErrorHistory({
+    query: async () => ({ rows: [account] }),
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const alarm = {
+    alertId: 7,
+    alertName: "GridUnderVoltFault",
+    level: 2,
+    code: "5",
+  };
+  const runtime = {
+    tenantId: "tenant-a",
+    account,
+    device: "device-a",
+    lifecycle: "active",
+    ready: true,
+    client: {
+      api: async () => ({
+        deviceSn: "device-a",
+        total: 2,
+        alertList: [
+          { ...alarm, alertTime: now },
+          { ...alarm, alertTime: now - 86400 },
+        ],
+      }),
+    },
+  };
+  const result = await history.refresh(runtime);
+  assert.equal(result.items.length, 1);
+  assert.equal(
+    result.items[0].lastTriggeredAt,
+    new Date(now * 1000).toISOString(),
+  );
+  assert.equal(result.limited, false);
+});

@@ -305,13 +305,22 @@ export class ProviderErrorHistory {
       if (page * 100 >= total || !reply.alertList.length) break;
     }
     await this.assertCurrent(runtime);
+    const latest = new Map();
+    for (const item of items) {
+      const previous = latest.get(item.id);
+      if (
+        !previous ||
+        Date.parse(item.lastTriggeredAt) > Date.parse(previous.lastTriggeredAt)
+      )
+        latest.set(item.id, item);
+    }
     return {
       checkedAt: new Date().toISOString(),
       from: new Date(start * 1000).toISOString(),
       through: new Date(end * 1000).toISOString(),
       total,
       limited: items.length < total,
-      items: [...new Map(items.map((item) => [item.id, item])).values()].sort(
+      items: [...latest.values()].sort(
         (a, b) => Date.parse(b.lastTriggeredAt) - Date.parse(a.lastTriggeredAt),
       ),
     };
